@@ -1,0 +1,1 @@
+(module (table $a 1 funcref) (table $t 5 externref) (func (export "go") (result i32) (drop (table.grow $t (ref.null extern) (i32.const 2))) (table.set $t (i32.const 6) (ref.null extern)) (i32.const 1)))

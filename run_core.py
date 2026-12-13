@@ -43,6 +43,13 @@ def is_nan(bits, width):
     return (bits & 0x7FF0000000000000) == 0x7FF0000000000000 and (bits & 0x000FFFFFFFFFFFFF) != 0
 
 
+def arithmetic(bits, width):
+    """The spec's arithmetic NaN: a NaN whose payload's top (quiet) bit is set."""
+    if width == 32:
+        return is_nan(bits, 32) and (bits & 0x00400000) != 0
+    return is_nan(bits, 64) and (bits & 0x0008000000000000) != 0
+
+
 def canonical(bits, width):
     if width == 32:
         return (bits & 0x7FFFFFFF) == 0x7FC00000
@@ -75,7 +82,7 @@ def matches(expected, got):
         if value == "nan:canonical":
             return canonical(bits, width)
         if value == "nan:arithmetic":
-            return is_nan(bits, width)
+            return arithmetic(bits, width)
         return bits == int(value)
     if kind == "v128":
         parts = got.split()
@@ -97,7 +104,7 @@ def matches(expected, got):
                     if not canonical(bits, size):
                         return False
                 elif want == "nan:arithmetic":
-                    if not is_nan(bits, size):
+                    if not arithmetic(bits, size):
                         return False
                 elif bits != int(want):
                     return False

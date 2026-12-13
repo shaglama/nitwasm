@@ -1,0 +1,1 @@
+(module (type $o (func (result i32))) (table $t0 3 funcref) (table $t1 3 funcref) (elem (table $t1) (i32.const 1) func $a) (func $a (type $o) (i32.const 5)) (func (export "go") (result i32) (table.copy $t0 $t1 (i32.const 0) (i32.const 1) (i32.const 1)) (call_indirect $t0 (type $o) (i32.const 0))))

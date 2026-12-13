@@ -1,0 +1,1 @@
+(module (type $o (func (result i32))) (table 11 funcref) (elem (i32.const 6) funcref (ref.null func) (ref.func $a)) (func $a (type $o) (i32.const 65)) (func (export "go") (result i32) (call_indirect (type $o) (i32.const 7))))
