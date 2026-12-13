@@ -4,7 +4,7 @@ Every box must be ticked, each with its evidence, before the visibility changes.
 
 - [ ] **Review round 1 is merged:** Savant, Duet, Muse and Gemini, plus Codex's partial. Every finding is either fixed with a test, or listed in Known issues.
 - [ ] **The fix round has landed,** each fix with a test that fails before it and passes after.
-- [ ] **A suite regeneration script** builds every claimed suite from pinned sources (the spec repo tags, the wast2json version). README's table comes from its output.
+- [x] **A suite regeneration script** builds every claimed suite from pinned sources (the spec repo tags, the wast2json version). README's table comes from its output.
 - [ ] **Final deep review** by as many model families as are available, with every finding closed or listed.
 - [ ] **A self-contained build:** a pinned Nitpick commit (or submodule) and one build command, with no relative path outside the repo.
 - [ ] **A scrub,** with the grep output kept:

@@ -46,7 +46,7 @@ The six failures are listed in [Known issues](#known-issues).
 
 `tests/repro/` holds a small module for each confirmed review finding, and `tests/repro.py` checks them against V8's answers.
 
-A script that rebuilds every suite from pinned sources is part of the current work. Until it lands, the suites' exact sources are recorded only for the 6,412 set.
+`tools/mksuites.sh` rebuilds every suite above from pinned upstream sources (spec tags `wg-1.0` and `wg-2.0`, wabt 1.0.36's legacy exception tests, and a pinned spec commit for GC), converted with wabt 1.0.36 and, for GC, wasm-tools 1.264.0. `tools/SUITES.md` lists each pin. Its output matches the suites these results came from byte for byte, apart from the converting machine's path recorded in each `.json`. The script was written by Claude Duet (Team).
 
 ## Known issues
 
