@@ -6494,6 +6494,7 @@ func:host_sig = int64(Module->:m, int64:ty, string:field) never fails {
     int64:base = m.type_at[ty];
     if (raw field.eq("print") && sig.params == 0i64 && sig.rets == 0i64) { pass 1i64; }
     if (raw field.eq("print_i32") && sig.params == 1i64 && sig.rets == 0i64 && m.param_ty[base] == 127i64) { pass 1i64; }
+    if (raw field.eq("print_i64") && sig.params == 1i64 && sig.rets == 0i64 && m.param_ty[base] == 126i64) { pass 1i64; }
     if (raw field.eq("print_f32") && sig.params == 1i64 && sig.rets == 0i64 && m.param_ty[base] == 125i64) { pass 1i64; }
     if (raw field.eq("print_f64") && sig.params == 1i64 && sig.rets == 0i64 && m.param_ty[base] == 124i64) { pass 1i64; }
     if (raw field.eq("print_i32_f32") && sig.params == 2i64 && sig.rets == 0i64 && m.param_ty[base] == 127i64 && m.param_ty[base + 1i64] == 125i64) { pass 1i64; }
@@ -6745,6 +6746,10 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             List<uint8>:fresh_mem = raw list_init::<uint8>(8i64);
             List<int64>:fresh_tab = raw list_init::<int64>(4i64);
             List<int64>:fresh_g = raw list_init::<int64>(4i64);
+            List<int64>:imp_tbase = raw list_init::<int64>(2i64);
+            List<int64>:imp_tsize = raw list_init::<int64>(2i64);
+            int64:tab_imp = 0i64;
+            int64:host_tab = 0i64;
             while (imp < module.import_kind.count) decreases module.import_kind.count - imp {
                 int64:kind = module.import_kind[imp];
                 string:mod_name = string_concat(module.import_mod[imp], "");
@@ -6798,10 +6803,13 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                         if (module.import_mut[imp] != 0i64) { linked_ok = 0i64; }
                         if (raw field.eq("global_i32") && module.import_ty[imp] == 127i64) { gval = 666i64; }
                         else {
+                            if (raw field.eq("global_i64") && module.import_ty[imp] == 126i64) { gval = 666i64; }
+                            else {
                             if (raw field.eq("global_f32") && module.import_ty[imp] == 125i64) { gval = module.global_val[glob_imp]; }
                             else {
                                 if (raw field.eq("global_f64") && module.import_ty[imp] == 124i64) { gval = module.global_val[glob_imp]; }
                                 else { linked_ok = 0i64; }
+                            }
                             }
                         }
                     } else {
@@ -6825,8 +6833,14 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 if (kind == 1i64) {
                     if (host != 0i64) {
                         if (raw field.eq("table") == false) { linked_ok = 0i64; }
+                        if (module.table_elem[tab_imp] != 112i64) { linked_ok = 0i64; }
                         if (raw limits_ok(10i64, 20i64, 1i64, module.import_min[imp], module.import_max[imp], module.import_has_max[imp]) == 0i64) { linked_ok = 0i64; }
-                        while (fresh_tab.count < 10i64) decreases 10i64 - fresh_tab.count { drop list_push(@fresh_tab, 0i64 - 1i64); }
+                        if (tab_from != slot) { linked_ok = 0i64; }
+                        host_tab = 1i64;
+                        int64:host_upto = module.table_base[tab_imp] + 10i64;
+                        while (fresh_tab.count < host_upto) decreases host_upto - fresh_tab.count { drop list_push(@fresh_tab, 0i64 - 1i64); }
+                        drop list_push(@imp_tbase, 0i64);
+                        drop list_push(@imp_tsize, 10i64);
                         tmax = 20i64;
                         thas = 1i64;
                     } else {
@@ -6835,13 +6849,22 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                             if (eti.is_error) { linked_ok = 0i64; }
                             else {
                                 int64:owner = tab_owner[src];
-                                if (raw limits_ok(tbanks[owner].count, tab_max[src], tab_has[src], module.import_min[imp], module.import_max[imp], module.import_has_max[imp]) == 0i64) { linked_ok = 0i64; }
+                                if (mods[src].table_elem[eti.value] != module.table_elem[tab_imp]) { linked_ok = 0i64; }
+                                int64:src_linked = 0i64;
+                                if (tab_owner[src] != src) { src_linked = 1i64; }
+                                int64:osz = relay table_size(@(mods[src]), eti.value, src_linked, src, @(tbanks[src]), @tbanks, @tab_owner, lim);
+                                if (raw limits_ok(osz, mods[src].table_hi[eti.value], mods[src].table_has[eti.value], module.import_min[imp], module.import_max[imp], module.import_has_max[imp]) == 0i64) { linked_ok = 0i64; }
+                                if (host_tab != 0i64) { linked_ok = 0i64; }
+                                if (tab_from != slot && tab_from != owner) { linked_ok = 0i64; }
                                 tab_from = owner;
                                 tmax = tab_max[src];
                                 thas = tab_has[src];
+                                drop list_push(@imp_tbase, mods[src].table_base[eti.value]);
+                                drop list_push(@imp_tsize, osz);
                             }
                         } else { linked_ok = 0i64; }
                     }
+                    tab_imp = tab_imp + 1i64;
                 }
                 if (kind == 4i64) {
                     if (src < 0i64) { linked_ok = 0i64; }
@@ -6962,8 +6985,13 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                     k = k + 1i64;
                 }
             }
+            // L2 BY MODE: under --wasm1 a segment that does not fit is a
+            // link failure ("bad"), decided before anything is written.
+            // Under --post there is no pre-check: the copies below trap at
+            // the first segment that does not fit, and the writes of the
+            // segments before it stay (see seg_trap).
             int64:fit = 1i64;
-            if (module.has_mem != 0i64) {
+            if (mvp != 0i64 && module.has_mem != 0i64) {
                 int64:seg = 0i64;
                 while (seg < module.data_off.count) decreases module.data_off.count - seg {
                     int64:off = module.data_off[seg];
@@ -6975,7 +7003,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 }
             }
             relay fill_elems(@module, @fresh_g, @heap, @hdata, lim, slot);
-            if (module.has_table != 0i64) {
+            if (mvp != 0i64 && module.has_table != 0i64) {
                 int64:seg = 0i64;
                 while (seg < module.elem_off.count) decreases module.elem_off.count - seg {
                     int64:off = module.elem_off[seg];
@@ -6986,7 +7014,10 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                         have = module.table_lo[tb];
                         if (tb == 0i64 && module.table_lo[0i64] != module.table_min) { have = module.table_min; }
                     }
-                    if (tab_from != slot) { have = tbanks[tab_from].count; }
+                    if (tab_from != slot) {
+                        have = tbanks[tab_from].count;
+                        if (tb < imp_tsize.count) { have = imp_tsize[tb]; }
+                    }
                     if (off >= 0i64 && off + nidx > have) { fit = 0i64; }
                     seg = seg + 1i64;
                 }
@@ -7001,30 +7032,27 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 drop list_push(@out, "bad");
                 continue;
             }
-            if (module.has_mem != 0i64) {
-                int64:seg = 0i64;
-                while (seg < module.data_off.count) decreases module.data_off.count - seg {
-                    int64:off = module.data_off[seg];
-                    int64:nbyte = module.data_n[seg];
-                    if (off < 0i64) { seg = seg + 1i64; continue; }
-                    int64:k = 0i64;
-                    while (k < nbyte) decreases nbyte - k {
-                        if (mem_from == slot) { fresh_mem[off + k] = module.data_bytes[module.data_at[seg] + k]; }
-                        else {
-                            List<uint8>->:bytes = @(mems[mem_from]);
-                            (<-bytes)[off + k] = module.data_bytes[module.data_at[seg] + k];
-                        }
-                        k = k + 1i64;
-                    }
-                    seg = seg + 1i64;
-                }
-            }
+            int64:seg_trap = 0i64;
             if (module.has_table != 0i64) {
                 int64:seg = 0i64;
                 while (seg < module.elem_off.count) decreases module.elem_off.count - seg {
                     int64:off = module.elem_off[seg];
                     int64:nidx = module.elem_n[seg];
                     if (off < 0i64) { seg = seg + 1i64; continue; }
+                    if (seg_trap != 0i64) { seg = seg + 1i64; continue; }
+                    if (mvp == 0i64) {
+                        int64:have = fresh_tab.count;
+                        int64:tb = module.elem_table[seg];
+                        if (tab_from == slot) {
+                            have = module.table_lo[tb];
+                            if (tb == 0i64 && module.table_lo[0i64] != module.table_min) { have = module.table_min; }
+                        }
+                        if (tab_from != slot) {
+                            have = tbanks[tab_from].count;
+                            if (tb < imp_tsize.count) { have = imp_tsize[tb]; }
+                        }
+                        if (off + nidx > have) { seg_trap = 1i64; seg = seg + 1i64; continue; }
+                    }
                     int64:k = 0i64;
                     while (k < nidx) decreases nidx - k {
                         int64:sloti = module.elem_at[seg] + k;
@@ -7040,8 +7068,34 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                         if (tab_from == slot) { atab = module.table_base[module.elem_table[seg]]; }
                         if (tab_from == slot) { fresh_tab[atab + off + k] = entry; }
                         else {
+                            int64:tb2 = module.elem_table[seg];
+                            if (tb2 < imp_tbase.count) { atab = imp_tbase[tb2]; }
                             List<int64>->:bank = @(tbanks[tab_from]);
-                            (<-bank)[off + k] = entry;
+                            (<-bank)[atab + off + k] = entry;
+                        }
+                        k = k + 1i64;
+                    }
+                    seg = seg + 1i64;
+                }
+            }
+            if (module.has_mem != 0i64) {
+                int64:seg = 0i64;
+                while (seg < module.data_off.count) decreases module.data_off.count - seg {
+                    int64:off = module.data_off[seg];
+                    int64:nbyte = module.data_n[seg];
+                    if (off < 0i64) { seg = seg + 1i64; continue; }
+                    if (seg_trap != 0i64) { seg = seg + 1i64; continue; }
+                    if (mvp == 0i64) {
+                        int64:have = fresh_mem.count;
+                        if (mem_from != slot) { have = mems[mem_from].count; }
+                        if (off + nbyte > have) { seg_trap = 1i64; seg = seg + 1i64; continue; }
+                    }
+                    int64:k = 0i64;
+                    while (k < nbyte) decreases nbyte - k {
+                        if (mem_from == slot) { fresh_mem[off + k] = module.data_bytes[module.data_at[seg] + k]; }
+                        else {
+                            List<uint8>->:bytes = @(mems[mem_from]);
+                            (<-bytes)[off + k] = module.data_bytes[module.data_at[seg] + k];
                         }
                         k = k + 1i64;
                     }
@@ -7101,8 +7155,13 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             drop list_push(@tab_has, thas);
             drop list_push(@mem_has, mhas);
             last = slot;
-            int64:trapped = 0i64;
-            if (mods[slot].has_start != 0i64) {
+            // A --post segment trap (L2) leaves the instance registered:
+            // its functions stay callable through the references its
+            // segments already wrote into shared tables, exactly as the
+            // start-trap path below already behaves. Only the verdict
+            // differs, and the start function does not run.
+            int64:trapped = seg_trap;
+            if (trapped == 0i64 && mods[slot].has_start != 0i64) {
                 List<int64>:none = raw list_init::<int64>(1i64);
                 List<uint8>:dummy_mem = raw list_init::<uint8>(1i64);
                 List<int64>:dummy_g = raw list_init::<int64>(1i64);
