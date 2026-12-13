@@ -35,7 +35,7 @@ WASM1 = {  # rows also run under --wasm1: file -> expect (None = same as --post)
     '13-text-t35.wat': 'refuse',
 }
 def v8(path):
-    out = subprocess.run([NODE, os.path.join(HERE, 'v8expect.js'), path], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run([NODE, os.path.join(HERE, 'v8expect.js'), path], capture_output=True, text=True, check=True, timeout=60).stdout  # a reproducer that doesn't end on V8 fails loudly, not forever
     return json.loads(out.strip().splitlines()[-1])
 rows = []
 for name in sorted(os.listdir(R)):
