@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(".")
 WASM = ROOT / "wasm"
+WAT2WASM = ROOT / ".tools/bin/wat2wasm"
 CORE = ROOT / ".tools/wasm-core"
 FILES = [
     "i32", "i64", "conversions", "local_get", "local_set", "local_tee",
@@ -104,6 +105,24 @@ def instantiate(module):
     return proc.returncode
 
 
+def run_text(path):
+    """Convert a text module with wat2wasm. A rejected text module returns bad.
+    A converted module is then loaded by the binary interpreter."""
+    with tempfile.NamedTemporaryFile(suffix=".wasm", delete=False) as handle:
+        out = handle.name
+    proc = subprocess.run([str(WAT2WASM), str(path), "-o", out], capture_output=True, text=True)
+    if proc.returncode != 0:
+        Path(out).unlink(missing_ok=True)
+        return "bad", proc.stderr.strip()
+    code = instantiate(out)
+    Path(out).unlink(missing_ok=True)
+    if code == 0:
+        return "ok", ""
+    if code == 6:
+        return "trap", ""
+    return "bad", ""
+
+
 def needs_store(commands):
     for cmd in commands:
         if cmd["type"] == "register":
@@ -153,8 +172,18 @@ def run_store_file(name, commands):
             continue
         filename = cmd.get("filename", "")
         if filename.endswith(".wat") or cmd.get("module_type") == "text":
-            skipped += 1
-            notes.append(f"line {cmd['line']} text module")
+            status, err = run_text(folder / filename)
+            if kind == "assert_malformed" and status == "bad":
+                passed += 1
+            elif kind == "assert_invalid" and status == "bad":
+                passed += 1
+            elif kind == "assert_uninstantiable" and status == "trap":
+                passed += 1
+            elif kind == "module" and status == "ok":
+                passed += 1
+            else:
+                failed += 1
+                notes.append(f"line {cmd['line']} text {kind} {status} {err}")
             continue
         if kind in ("assert_invalid", "assert_malformed", "assert_unlinkable", "assert_uninstantiable"):
             lines.append("try " + str(folder / filename))
@@ -314,12 +343,20 @@ def run_file(name):
         flush()
         filename = cmd.get("filename", "")
         if filename.endswith(".wat") or cmd.get("module_type") == "text":
-            skipped += 1
-            notes.append(f"line {cmd['line']} text module")
+            status, err = run_text(folder / filename)
+            if kind == "assert_malformed" and status == "bad":
+                passed += 1
+            elif kind in ("assert_invalid", "assert_unlinkable") and status == "bad":
+                passed += 1
+            elif kind == "assert_uninstantiable" and status == "trap":
+                passed += 1
+            else:
+                failed += 1
+                notes.append(f"line {cmd['line']} text {kind} {status} {err}")
             continue
         if kind in ("assert_invalid", "assert_malformed", "assert_unlinkable"):
             code = instantiate(folder / filename)
-            if code == 4:
+            if code == 4 or (kind == "assert_unlinkable" and code == 6):
                 passed += 1
             else:
                 failed += 1

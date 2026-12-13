@@ -463,6 +463,21 @@ func:skip_imm = int64(string:data, int64:at, uint8:op) {
         if (reserved != 0u8) { fail BadWasm; }
         pass at + 1i64;
     }
+    if (op == 252u8) {
+        int64:cursor = at;
+        int64:sub = relay read_u32(data, @cursor);
+        if (sub == 8i64 || sub == 12i64 || sub == 14i64) {
+            discard(relay read_u32(data, @cursor));
+            discard(relay read_u32(data, @cursor));
+        } else {
+            if (sub == 9i64 || sub == 13i64 || (sub >= 10i64 && sub <= 11i64) || (sub >= 15i64 && sub <= 17i64)) {
+                discard(relay read_u32(data, @cursor));
+            } else {
+                if (sub > 7i64) { fail BadWasm; }
+            }
+        }
+        pass cursor;
+    }
     if (op == 35u8 || op == 36u8) {
         int64:cursor = at;
         discard(relay read_u32(data, @cursor));
@@ -1003,7 +1018,42 @@ func:tab_get = int64(int64:linked, int64:inst, List<int64>->:tab, List<List<int6
     pass (<-bank)[at];
 };
 
-func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, int64:linked, int64:slot, List<Module>->:mods, List<List<uint8>>->:mems, List<List<int64>>->:gbank, List<List<int64>>->:tbanks, List<int64>->:link_slot, List<int64>->:link_fn, List<int64>->:link_base, List<int64>->:gown, List<int64>->:gidx, List<int64>->:gbase, List<int64>->:mem_owner, List<int64>->:tab_owner, List<int64>->:mem_cap) {
+func:tab_put = NIL(int64:linked, int64:inst, List<int64>->:tab, List<List<int64>>->:tbanks, List<int64>->:tab_owner, int64:at, int64:value) never fails {
+    if (linked == 0i64) { (<-tab)[at] = value; pass NIL; }
+    int64:owner = (<-tab_owner)[inst];
+    List<int64>->:bank = @((<-tbanks)[owner]);
+    (<-bank)[at] = value;
+    pass NIL;
+};
+
+func:sat_trunc = int64(flt64:a, int64:sub) {
+    if (a != a) { pass 0i64; }
+    if (sub == 0i64 || sub == 2i64) {
+        if (a >= 2147483648.0f64) { pass 2147483647i64; }
+        if (a < (0.0f64 - 2147483648.0f64)) { pass 2147483648i64; }
+        int64:cut = a =>! int64;
+        pass raw i32_bits(cut);
+    }
+    if (sub == 1i64 || sub == 3i64) {
+        if (a <= (0.0f64 - 1.0f64)) { pass 0i64; }
+        if (a >= 4294967296.0f64) { pass 4294967295i64; }
+        if (a < 0.0f64) { pass 0i64; }
+        pass a =>! int64;
+    }
+    if (sub == 4i64 || sub == 6i64) {
+        if (a >= 9223372036854775808.0f64) { pass 9223372036854775807i64; }
+        if (a < (0.0f64 - 9223372036854775808.0f64)) { pass (9223372036854775807i64 +% 1i64); }
+        pass a =>! int64;
+    }
+    if (a <= (0.0f64 - 1.0f64)) { pass 0i64; }
+    if (a >= 18446744073709551616.0f64) { pass (0i64 - 1i64); }
+    if (a < 0.0f64) { pass 0i64; }
+    if (a < 9223372036854775808.0f64) { pass a =>! int64; }
+    int64:low = (a - 9223372036854775808.0f64) =>! int64;
+    pass low +% (9223372036854775807i64 +% 1i64);
+};
+
+func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, int64:linked, int64:slot, List<Module>->:mods, List<List<uint8>>->:mems, List<List<int64>>->:gbank, List<List<int64>>->:tbanks, List<int64>->:link_slot, List<int64>->:link_fn, List<int64>->:link_base, List<int64>->:gown, List<int64>->:gidx, List<int64>->:gbase, List<int64>->:mem_owner, List<int64>->:tab_owner, List<int64>->:mem_cap, List<int64>->:drops, List<List<int64>>->:drop_banks) {
     if (depth > 256i64) { fail Exhaust; }
     int64:inst = slot;
     int64:ty = m.funcs[fi];
@@ -1015,7 +1065,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
         int64:dfn = (<-link_fn)[(<-link_base)[slot] + fi];
         if (dst < 0i64) { pass 0i64; }
         Module->:em = @((<-mods)[dst]);
-        pass relay run_func(em, dfn, args, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap);
+        pass relay run_func(em, dfn, args, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks);
     }
     List<int64>:locals = raw list_init::<int64>(8i64);
     int64:i = 0i64;
@@ -1044,6 +1094,167 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
         if (steps >= 20000000i64) { fail Exhaust; }
         uint8:op = relay byte_at(m.bytes, at);
         at = at + 1i64;
+        if (op >= 192u8 && op <= 196u8) {
+            if (vals.count < 1i64) { fail BadWasm; }
+            int64:bits = vals[vals.count - 1i64];
+            List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(next_vals);
+            int64:width = 8i64;
+            if (op == 193u8 || op == 195u8) { width = 16i64; }
+            if (op == 196u8) { width = 32i64; }
+            uint64:mask = 255u64;
+            if (width == 16i64) { mask = 65535u64; }
+            if (width == 32i64) { mask = 4294967295u64; }
+            uint64:low = (bits =>! uint64) & mask;
+            uint64:sign = 1u64 << ((width - 1i64) =>! uint64);
+            int64:signed = low =>! int64;
+            if ((low & sign) != 0u64) { signed = signed - ((mask + 1u64) =>! int64); }
+            if (op == 192u8 || op == 193u8) { drop list_push(@vals, raw i32_bits(signed)); }
+            else { drop list_push(@vals, signed); }
+            continue;
+        }
+        if (op == 252u8) {
+            int64:sub = relay read_u32(m.bytes, @at);
+            if (sub <= 7i64) {
+                if (vals.count < 1i64) { fail BadWasm; }
+                int64:bits = vals[vals.count - 1i64];
+                List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+                vals = move(next_vals);
+                flt64:a = raw f32_of(bits) => flt64;
+                if (sub == 2i64 || sub == 3i64 || sub == 6i64 || sub == 7i64) { a = raw f64_of(bits); }
+                int64:outv = relay sat_trunc(a, sub);
+                drop list_push(@vals, outv);
+                continue;
+            }
+            if (sub == 9i64) {
+                int64:seg = relay read_u32(m.bytes, @at);
+                if (seg >= m.data_drop.count) { fail BadWasm; }
+                if (linked == 0i64) { (<-drops)[seg] = 1i64; }
+                else {
+                    List<int64>->:bank = @((<-drop_banks)[slot]);
+                    (<-bank)[seg] = 1i64;
+                }
+                continue;
+            }
+            if (sub == 8i64 || sub == 10i64 || sub == 11i64) {
+                int64:seg = 0i64;
+                if (sub == 8i64) {
+                    seg = relay read_u32(m.bytes, @at);
+                    discard(relay read_u32(m.bytes, @at));
+                } else {
+                    discard(relay read_u32(m.bytes, @at));
+                    if (sub == 10i64) { discard(relay read_u32(m.bytes, @at)); }
+                }
+                if (vals.count < 3i64) { fail BadWasm; }
+                int64:n = vals[vals.count - 1i64];
+                int64:mid = vals[vals.count - 2i64];
+                int64:dst = vals[vals.count - 3i64];
+                List<int64>: next_bulk = relay drop_to(@vals, vals.count - 3i64);
+                vals = move(next_bulk);
+                int64:have = raw mem_len(linked, slot, mem, mems, mem_owner);
+                if (sub == 11i64) {
+                    if (dst + n > have) { fail Trap; }
+                    uint8:fill = (mid =>! uint64 & 255u64) =>! uint8;
+                    int64:k = 0i64;
+                    while (k < n) decreases n - k {
+                        discard(raw mem_put(linked, slot, mem, mems, mem_owner, dst + k, fill));
+                        k = k + 1i64;
+                    }
+                    continue;
+                }
+                if (sub == 10i64) {
+                    if (dst + n > have || mid + n > have) { fail Trap; }
+                    List<uint8>:snap = raw list_init::<uint8>(4i64);
+                    int64:k = 0i64;
+                    while (k < n) decreases n - k {
+                        drop list_push(@snap, raw mem_byte(linked, slot, mem, mems, mem_owner, mid + k));
+                        k = k + 1i64;
+                    }
+                    k = 0i64;
+                    while (k < n) decreases n - k {
+                        discard(raw mem_put(linked, slot, mem, mems, mem_owner, dst + k, snap[k]));
+                        k = k + 1i64;
+                    }
+                    continue;
+                }
+                if (seg >= m.data_n.count) { fail BadWasm; }
+                int64:src_n = m.data_n[seg];
+                int64:dropped = (<-drops)[seg];
+                if (linked != 0i64) { dropped = (<-drop_banks)[slot][seg]; }
+                if (dropped != 0i64) { src_n = 0i64; }
+                if (mid + n > src_n || dst + n > have) { fail Trap; }
+                int64:k = 0i64;
+                while (k < n) decreases n - k {
+                    uint8:byte = m.data_bytes[m.data_at[seg] + mid + k];
+                    discard(raw mem_put(linked, slot, mem, mems, mem_owner, dst + k, byte));
+                    k = k + 1i64;
+                }
+                continue;
+            }
+            if (sub == 13i64) {
+                int64:seg = relay read_u32(m.bytes, @at);
+                int64:slot_drop = m.data_n.count + seg;
+                if (linked == 0i64) {
+                    if (slot_drop >= (<-drops).count) { fail BadWasm; }
+                    (<-drops)[slot_drop] = 1i64;
+                } else {
+                    List<int64>->:bank = @((<-drop_banks)[slot]);
+                    if (slot_drop >= (<-bank).count) { fail BadWasm; }
+                    (<-bank)[slot_drop] = 1i64;
+                }
+                continue;
+            }
+            if (sub == 12i64 || sub == 14i64) {
+                int64:seg = 0i64;
+                if (sub == 12i64) {
+                    seg = relay read_u32(m.bytes, @at);
+                    discard(relay read_u32(m.bytes, @at));
+                } else {
+                    discard(relay read_u32(m.bytes, @at));
+                    discard(relay read_u32(m.bytes, @at));
+                }
+                if (vals.count < 3i64) { fail BadWasm; }
+                int64:n = vals[vals.count - 1i64];
+                int64:mid = vals[vals.count - 2i64];
+                int64:dst = vals[vals.count - 3i64];
+                List<int64>: next_tab = relay drop_to(@vals, vals.count - 3i64);
+                vals = move(next_tab);
+                int64:have = raw tab_len(linked, slot, tab, tbanks, tab_owner);
+                if (sub == 14i64) {
+                    if (dst + n > have || mid + n > have) { fail Trap; }
+                    List<int64>:snap = raw list_init::<int64>(4i64);
+                    int64:k = 0i64;
+                    while (k < n) decreases n - k {
+                        drop list_push(@snap, raw tab_get(linked, slot, tab, tbanks, tab_owner, mid + k));
+                        k = k + 1i64;
+                    }
+                    k = 0i64;
+                    while (k < n) decreases n - k {
+                        discard(raw tab_put(linked, slot, tab, tbanks, tab_owner, dst + k, snap[k]));
+                        k = k + 1i64;
+                    }
+                    continue;
+                }
+                if (seg >= m.elem_n.count) { fail BadWasm; }
+                int64:src_n = m.elem_n[seg];
+                int64:slot_drop = m.data_n.count + seg;
+                int64:dropped = 0i64;
+                if (linked == 0i64) { dropped = (<-drops)[slot_drop]; }
+                else { dropped = (<-drop_banks)[slot][slot_drop]; }
+                if (dropped != 0i64) { src_n = 0i64; }
+                if (mid + n > src_n || dst + n > have) { fail Trap; }
+                int64:k = 0i64;
+                while (k < n) decreases n - k {
+                    int64:fn = m.elem_idx[m.elem_at[seg] + mid + k];
+                    int64:entry = fn;
+                    if (linked != 0i64 && fn >= 0i64) { entry = ((slot + 1i64) * 1048576i64) + fn; }
+                    discard(raw tab_put(linked, slot, tab, tbanks, tab_owner, dst + k, entry));
+                    k = k + 1i64;
+                }
+                continue;
+            }
+            fail BadWasm;
+        }
         if (op == 0u8) { fail Trap; }
         if (op == 1u8) { continue; }
         if (op == 2u8 || op == 3u8 || op == 4u8) {
@@ -1247,7 +1458,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             }
             List<int64>: next_vals = relay drop_to(@vals, base);
             vals = move(next_vals);
-            int64:got = relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap);
+            int64:got = relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks);
             if (cs.rets == 1i64) { drop list_push(@vals, got); }
             continue;
         }
@@ -1708,7 +1919,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             flt64:a = raw f32_of(bits) => flt64;
             if (op == 170u8) { a = raw f64_of(bits); }
             if (a != a) { fail Trap; }
-            if (a >= 2147483648.0f64 || a < (0.0f64 - 2147483648.0f64)) { fail Trap; }
+            if (a >= 2147483648.0f64 || a <= (0.0f64 - 2147483649.0f64)) { fail Trap; }
             int64:cut = a =>! int64;
             drop list_push(@vals, raw i32_bits(cut));
             continue;
@@ -1791,7 +2002,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 }
                 List<int64>: next_vals2 = relay drop_to(@vals, base2);
                 vals = move(next_vals2);
-                int64:gotv2 = relay run_func(em, callee, @argv2, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap);
+                int64:gotv2 = relay run_func(em, callee, @argv2, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks);
                 if (want_ty.rets == 1i64) { drop list_push(@vals, gotv2); }
                 continue;
             }
@@ -1837,9 +2048,9 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             List<int64>: next_vals = relay drop_to(@vals, base);
             vals = move(next_vals);
             int64:gotv = 0i64;
-            if (owner == 0i64) { gotv = relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap); }
-            if (owner == 1i64) { gotv = relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap); }
-            if (owner == 2i64) { gotv = relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap); }
+            if (owner == 0i64) { gotv = relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks); }
+            if (owner == 1i64) { gotv = relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks); }
+            if (owner == 2i64) { gotv = relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks); }
             if (want.rets == 1i64) { drop list_push(@vals, gotv); }
             continue;
         }
@@ -2015,6 +2226,95 @@ func:check_poly = NIL(Module->:m, int64:fi) {
         int64:top = ckind.count - 1i64;
         int64:dead = cdead[top];
         int64:height = cheight[top];
+        if (op >= 192u8 && op <= 196u8) {
+            int64:want = 127i64;
+            int64:yieldk = 127i64;
+            if (op >= 194u8) { want = 126i64; yieldk = 126i64; }
+            List<int64>:uv = relay pop_poly(@kinds, height, want, dead);
+            kinds = move(uv);
+            drop list_push(@kinds, yieldk);
+            continue;
+        }
+        if (op == 252u8) {
+            int64:sub = relay read_u32(m.bytes, @at);
+            if (sub <= 7i64) {
+                int64:want = 125i64;
+                int64:yieldk = 127i64;
+                if (sub == 2i64 || sub == 3i64 || sub == 6i64 || sub == 7i64) { want = 124i64; }
+                if (sub >= 4i64) { yieldk = 126i64; }
+                List<int64>:uv = relay pop_poly(@kinds, height, want, dead);
+                kinds = move(uv);
+                drop list_push(@kinds, yieldk);
+                continue;
+            }
+            if (sub == 8i64) {
+                if (m.has_mem == 0i64 || m.data_count < 0i64) { fail BadWasm; }
+                int64:seg = relay read_u32(m.bytes, @at);
+                int64:memidx = relay read_u32(m.bytes, @at);
+                if (seg >= m.data_n.count || memidx != 0i64) { fail BadWasm; }
+                List<int64>:a1 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(a1);
+                List<int64>:a2 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(a2);
+                List<int64>:a3 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(a3);
+                continue;
+            }
+            if (sub == 9i64) {
+                if (m.data_count < 0i64) { fail BadWasm; }
+                int64:seg = relay read_u32(m.bytes, @at);
+                if (seg >= m.data_n.count) { fail BadWasm; }
+                continue;
+            }
+            if (sub == 12i64) {
+                if (m.has_table == 0i64) { fail BadWasm; }
+                int64:seg = relay read_u32(m.bytes, @at);
+                int64:tabidx = relay read_u32(m.bytes, @at);
+                if (seg >= m.elem_n.count || tabidx != 0i64) { fail BadWasm; }
+                List<int64>:t1 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(t1);
+                List<int64>:t2 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(t2);
+                List<int64>:t3 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(t3);
+                continue;
+            }
+            if (sub == 13i64) {
+                int64:seg = relay read_u32(m.bytes, @at);
+                if (seg >= m.elem_n.count) { fail BadWasm; }
+                continue;
+            }
+            if (sub == 14i64) {
+                if (m.has_table == 0i64) { fail BadWasm; }
+                int64:tabidx = relay read_u32(m.bytes, @at);
+                int64:tabidx2 = relay read_u32(m.bytes, @at);
+                if (tabidx != 0i64 || tabidx2 != 0i64) { fail BadWasm; }
+                List<int64>:t1 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(t1);
+                List<int64>:t2 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(t2);
+                List<int64>:t3 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(t3);
+                continue;
+            }
+            if (sub == 10i64 || sub == 11i64) {
+                if (m.has_mem == 0i64) { fail BadWasm; }
+                int64:memidx = relay read_u32(m.bytes, @at);
+                if (memidx != 0i64) { fail BadWasm; }
+                if (sub == 10i64) {
+                    int64:memidx2 = relay read_u32(m.bytes, @at);
+                    if (memidx2 != 0i64) { fail BadWasm; }
+                }
+                List<int64>:a1 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(a1);
+                List<int64>:a2 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(a2);
+                List<int64>:a3 = relay pop_poly(@kinds, height, 127i64, dead);
+                kinds = move(a3);
+                continue;
+            }
+            fail BadWasm;
+        }
         if (op == 0u8) {
             cdead[top] = 1i64;
             List<int64>:cleared = relay drop_to(@kinds, height);
@@ -2421,12 +2721,22 @@ func:check_poly = NIL(Module->:m, int64:fi) {
     fail BadWasm;
 };
 
-func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab) {
+func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops) {
     if (m.link_bad != 0i64) { fail BadWasm; }
     int64:i = 0i64;
     while (i < m.funcs.count) decreases m.funcs.count - i {
         relay check_poly(m, i);
         i = i + 1i64;
+    }
+    int64:di = 0i64;
+    while (di < m.data_n.count) decreases m.data_n.count - di {
+        drop list_push(drops, 0i64);
+        di = di + 1i64;
+    }
+    di = 0i64;
+    while (di < m.elem_n.count) decreases m.elem_n.count - di {
+        drop list_push(drops, m.elem_drop[di]);
+        di = di + 1i64;
     }
     if (m.has_mem != 0i64) {
         int64:bytes = m.mem_min * 65536i64;
@@ -2437,7 +2747,8 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         while (seg < m.data_off.count) decreases m.data_off.count - seg {
             int64:off = m.data_off[seg];
             int64:nbyte = m.data_n[seg];
-            if (off + nbyte > mem.count) { fail BadWasm; }
+            if (off < 0i64) { seg = seg + 1i64; continue; }
+            if (off + nbyte > mem.count) { fail Trap; }
             int64:k = 0i64;
             while (k < nbyte) decreases nbyte - k {
                 (<-mem)[off + k] = m.data_bytes[m.data_at[seg] + k];
@@ -2459,6 +2770,7 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         while (seg < m.elem_off.count) decreases m.elem_off.count - seg {
             int64:off = m.elem_off[seg];
             int64:nidx = m.elem_n[seg];
+            if (off < 0i64) { seg = seg + 1i64; continue; }
             if (off + nidx > tab.count) { fail BadWasm; }
             int64:k = 0i64;
             while (k < nidx) decreases nidx - k {
@@ -2479,7 +2791,8 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         List<List<int64>>:gbank0 = raw list_init::<List<int64>>(1i64);
         List<List<int64>>:tbanks0 = raw list_init::<List<int64>>(1i64);
         List<int64>:z0 = raw list_init::<int64>(1i64);
-        discard(relay run_func(m, m.start_fn, @none, 0i64, mem, gvals, tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0));
+        List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
+        discard(relay run_func(m, m.start_fn, @none, 0i64, mem, gvals, tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0));
     }
     pass NIL;
 };
@@ -2494,13 +2807,15 @@ pub func:run_export = int64(Module->:m, string:name) {
     List<uint8>:mem = raw list_init::<uint8>(16i64);
     List<int64>:gvals = raw list_init::<int64>(4i64);
     List<int64>:tab = raw list_init::<int64>(4i64);
-    relay instantiate(m, @mem, @gvals, @tab);
+    List<int64>:drops = raw list_init::<int64>(2i64);
+    relay instantiate(m, @mem, @gvals, @tab, @drops);
     List<Module>:mods0 = raw list_init::<Module>(1i64);
     List<List<uint8>>:mems0 = raw list_init::<List<uint8>>(1i64);
     List<List<int64>>:gbank0 = raw list_init::<List<int64>>(1i64);
     List<List<int64>>:tbanks0 = raw list_init::<List<int64>>(1i64);
     List<int64>:z0 = raw list_init::<int64>(1i64);
-    pass relay run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0);
+    List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
+    pass relay run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0);
 };
 
 pub struct:CallOut = {
@@ -2538,7 +2853,8 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
     List<uint8>:mem = raw list_init::<uint8>(16i64);
     List<int64>:gvals = raw list_init::<int64>(4i64);
     List<int64>:tab = raw list_init::<int64>(4i64);
-    relay instantiate(m, @mem, @gvals, @tab);
+    List<int64>:drops = raw list_init::<int64>(2i64);
+    relay instantiate(m, @mem, @gvals, @tab, @drops);
     List<CallOut>:out = raw list_init::<CallOut>(8i64);
     int64:at = 0i64;
     while (at < script.len) decreases script.len - at {
@@ -2620,7 +2936,8 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
         List<List<int64>>:gbank0 = raw list_init::<List<int64>>(1i64);
         List<List<int64>>:tbanks0 = raw list_init::<List<int64>>(1i64);
         List<int64>:z0 = raw list_init::<int64>(1i64);
-        Result<int64>:ran = run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0);
+        List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
+        Result<int64>:ran = run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0);
         if (ran.is_error) {
             if (ran.err == Trap) { drop list_push(@out, CallOut{ status: 1i64, value: 0i64, kind: 0i64 }); }
             else {
@@ -2635,8 +2952,8 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
     pass move(out);
 };
 
-pub func:open_instance = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab) {
-    relay instantiate(m, mem, gvals, tab);
+pub func:open_instance = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops) {
+    relay instantiate(m, mem, gvals, tab, drops);
     pass NIL;
 };
 
@@ -2653,6 +2970,7 @@ pub func:apply_guest = NIL(Module->:guest, int64:owner, List<int64>->:tab) {
     while (seg < guest.elem_off.count) decreases guest.elem_off.count - seg {
         int64:off = guest.elem_off[seg];
         int64:nidx = guest.elem_n[seg];
+        if (off < 0i64) { seg = seg + 1i64; continue; }
         if (off + nidx > tab.count) { fail BadWasm; }
         int64:k = 0i64;
         while (k < nidx) decreases nidx - k {
@@ -2666,7 +2984,7 @@ pub func:apply_guest = NIL(Module->:guest, int64:owner, List<int64>->:tab) {
     pass NIL;
 };
 
-pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2) {
+pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, List<int64>->:drops) {
     int64:fi = relay find_export(m, name);
     int64:ty = m.funcs[fi];
     FuncType:sig = m.types[ty];
@@ -2677,7 +2995,8 @@ pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<i
     List<List<int64>>:gbank0 = raw list_init::<List<int64>>(1i64);
     List<List<int64>>:tbanks0 = raw list_init::<List<int64>>(1i64);
     List<int64>:z0 = raw list_init::<int64>(1i64);
-    Result<int64>:ran = run_func(m, fi, @args, 0i64, mem, gvals, tab, guest1, guest2, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0);
+    List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
+    Result<int64>:ran = run_func(m, fi, @args, 0i64, mem, gvals, tab, guest1, guest2, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0);
     if (ran.is_error) {
         if (ran.err == Trap) { pass CallOut{ status: 1i64, value: 0i64, kind: 0i64 }; }
         if (ran.err == Exhaust) { pass CallOut{ status: 2i64, value: 0i64, kind: 0i64 }; }
@@ -2820,6 +3139,8 @@ pub func:run_store = List<string>(string:script) {
     List<int64>:tab_max = raw list_init::<int64>(4i64);
     List<int64>:tab_has = raw list_init::<int64>(4i64);
     List<int64>:mem_has = raw list_init::<int64>(4i64);
+    List<List<int64>>:drop_banks = raw list_init::<List<int64>>(4i64);
+    List<int64>:local_drops = raw list_init::<int64>(1i64);
     int64:at = 0i64;
     int64:last = 0i64 - 1i64;
     while (at < script.len) decreases script.len - at {
@@ -3067,7 +3388,7 @@ pub func:run_store = List<string>(string:script) {
                     int64:nbyte = module.data_n[seg];
                     int64:have = fresh_mem.count;
                     if (mem_from != slot) { have = mems[mem_from].count; }
-                    if (off < 0i64 || off + nbyte > have) { fit = 0i64; }
+                    if (off >= 0i64 && (off < 0i64 || off + nbyte > have)) { fit = 0i64; }
                     seg = seg + 1i64;
                 }
             }
@@ -3078,7 +3399,7 @@ pub func:run_store = List<string>(string:script) {
                     int64:nidx = module.elem_n[seg];
                     int64:have = fresh_tab.count;
                     if (tab_from != slot) { have = tbanks[tab_from].count; }
-                    if (off < 0i64 || off + nidx > have) { fit = 0i64; }
+                    if (off >= 0i64 && off + nidx > have) { fit = 0i64; }
                     seg = seg + 1i64;
                 }
             }
@@ -3104,6 +3425,7 @@ pub func:run_store = List<string>(string:script) {
                 while (seg < module.data_off.count) decreases module.data_off.count - seg {
                     int64:off = module.data_off[seg];
                     int64:nbyte = module.data_n[seg];
+                    if (off < 0i64) { seg = seg + 1i64; continue; }
                     int64:k = 0i64;
                     while (k < nbyte) decreases nbyte - k {
                         if (mem_from == slot) { fresh_mem[off + k] = module.data_bytes[module.data_at[seg] + k]; }
@@ -3121,10 +3443,12 @@ pub func:run_store = List<string>(string:script) {
                 while (seg < module.elem_off.count) decreases module.elem_off.count - seg {
                     int64:off = module.elem_off[seg];
                     int64:nidx = module.elem_n[seg];
+                    if (off < 0i64) { seg = seg + 1i64; continue; }
                     int64:k = 0i64;
                     while (k < nidx) decreases nidx - k {
                         int64:fn = module.elem_idx[module.elem_at[seg] + k];
-                        int64:entry = ((slot + 1i64) * 1048576i64) + fn;
+                        int64:entry = 0i64 - 1i64;
+                        if (fn >= 0i64) { entry = ((slot + 1i64) * 1048576i64) + fn; }
                         if (tab_from == slot) { fresh_tab[off + k] = entry; }
                         else {
                             List<int64>->:bank = @(tbanks[tab_from]);
@@ -3135,6 +3459,18 @@ pub func:run_store = List<string>(string:script) {
                     seg = seg + 1i64;
                 }
             }
+            List<int64>:fresh_drops = raw list_init::<int64>(2i64);
+            int64:drop_i = 0i64;
+            while (drop_i < module.data_n.count) decreases module.data_n.count - drop_i {
+                drop list_push(@fresh_drops, 0i64);
+                drop_i = drop_i + 1i64;
+            }
+            drop_i = 0i64;
+            while (drop_i < module.elem_n.count) decreases module.elem_n.count - drop_i {
+                drop list_push(@fresh_drops, module.elem_drop[drop_i]);
+                drop_i = drop_i + 1i64;
+            }
+            drop list_push(@drop_banks, move(fresh_drops));
             drop list_push(@mods, move(module));
             drop list_push(@paths, string_concat(arg, ""));
             if (mem_from == slot) { drop list_push(@mems, move(fresh_mem)); }
@@ -3161,7 +3497,7 @@ pub func:run_store = List<string>(string:script) {
                 List<uint8>:dummy_mem = raw list_init::<uint8>(1i64);
                 List<int64>:dummy_g = raw list_init::<int64>(1i64);
                 List<int64>:dummy_tab = raw list_init::<int64>(1i64);
-                Result<int64>:started = run_func(@(mods[slot]), mods[slot].start_fn, @none, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap);
+                Result<int64>:started = run_func(@(mods[slot]), mods[slot].start_fn, @none, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks);
                 if (started.is_error) { trapped = 1i64; }
             }
             if (keep == 0i64) {
@@ -3226,7 +3562,7 @@ pub func:run_store = List<string>(string:script) {
             List<uint8>:dummy_mem = raw list_init::<uint8>(1i64);
             List<int64>:dummy_g = raw list_init::<int64>(1i64);
             List<int64>:dummy_tab = raw list_init::<int64>(1i64);
-            Result<int64>:ran = run_func(@(mods[slot]), fi, @args, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap);
+            Result<int64>:ran = run_func(@(mods[slot]), fi, @args, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks);
             if (ran.is_error) {
                 if (ran.err == Trap) { drop list_push(@out, "trap"); }
                 else {

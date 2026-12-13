@@ -92,6 +92,16 @@ Start functions:
 - `start_trap.wasm` has a start function that executes `unreachable`. Instantiation traps before the export runs. Both print `trap` and exit 6.
 - `bad_start.wasm` names a start function whose type is `() -> i32`. Both exit 4.
 
+Text format and the next official features:
+
+The interpreter still loads binary modules. It has no Wasm text parser. The 430 commands that `wast2json` left as text are run with `.tools/bin/wat2wasm`. That tool rejects every one of those text modules. A rejected text module counts as a pass only after `wat2wasm` returns a failure. If `wat2wasm` converts a text module, the binary interpreter instantiates the result. None of the 430 converted. The 73 Wasm 1.0 files now pass 18480 commands, fail 0, and skip 0. The 105 local cases still match the reference.
+
+After that set, the `wg-2.0` core files for the next features were run. Sign-extension operators are `i32.extend8_s`, `i32.extend16_s`, `i64.extend8_s`, `i64.extend16_s`, and `i64.extend32_s`. Saturating float-to-int is the eight `trunc_sat` operators. Bulk memory is passive and indexed data, `memory.init`, `data.drop`, `memory.copy`, and `memory.fill`. `bulk.wast` also uses the bulk table operators and the element forms those operators need, so `table.init`, `elem.drop`, `table.copy`, and passive or declarative element segments are in. A signed float-to-int whose truncated value is the minimum integer now succeeds. A data offset may name only an imported immutable global. An active data segment that does not fit traps at instantiation. The 1.0 runner treats that trap as the unlinkable outcome those files already recorded.
+
+These `wg-2.0` files pass with no failures and no skips: `i32` 459, `i64` 415, `conversions` 618, `binary-leb128` 58, `memory_copy` 4417, `memory_fill` 89, `memory_init` 216, `bulk` 104, and `data` 36. That is 6412 commands.
+
+Still out: SIMD, GC, exceptions, threads, and reference-type instructions that `bulk.wast` does not use. `table.get`, `table.set`, `table.grow`, `table.size`, and `ref.null`, `ref.func`, and `ref.is_null` as function-body instructions are not implemented. The other `wg-2.0` core files were not run.
+
 Official Wasm 1.0 core tests, remaining files:
 
 `run_core.py` now runs every converted `wg-1.0` core file that the first slice did not run, and it reruns the first 22 files. SIMD, GC, exceptions, reference types, and later proposals are not in this set. 73 files pass. 18050 commands passed. 0 failed. 430 commands were skipped because `wast2json` left them as text modules. The skip list, with source lines, is in `output/runs.txt`. The 105 local cases still match the reference.
