@@ -28,8 +28,9 @@ OVERRIDES = {
     ('26-results_17.wasm', '--post', 'main'): 'load-ok',                  # 17 results: the cap is at decode
 }
 WASM1 = {  # rows also run under --wasm1: file -> expect (None = same as --post)
-    '31-d01-loop-typeidx-br.wasm': None,
+    '31-d01-loop-typeidx-br.wasm': 'refuse',                  # a type-index block type is multi-value: not 1.0 (Duet, D2)
     '35-d05a-select-unreachable.wasm': None,
+    '04-depth-core.wasm': None,                               # Duet's 1.0 depth case
     '34-d04-wasm1-accepts-post.wasm': 'refuse',               # ruling: --wasm1 is strict 1.0
     '13-text-t35.wat': 'refuse',
 }
