@@ -9,16 +9,19 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(".")
-WASM = ROOT / "wasm"
-WAT2WASM = ROOT / ".tools/bin/wat2wasm"
+import os
+# Paths come from the environment: NITWASM_BIN (the interpreter, default ./wasm),
+# WAT2WASM (wabt's assembler, default on PATH) and WASM_CORE (the converted 1.0 core
+# suite; --root overrides it).
+WASM = Path(os.environ.get("NITWASM_BIN", "./wasm"))
+WAT2WASM = Path(os.environ.get("WAT2WASM", "wat2wasm"))
 # Wasm 1.0 is the default. The past-1.0 runner passes --post and turns that mode off.
 MODE = "--wasm1"
 
 
 def wasm_cmd(*args):
     return [str(WASM), MODE, *args]
-CORE = ROOT / ".tools/wasm-core"
+CORE = Path(os.environ.get("WASM_CORE", "suites/wasm-core"))
 FILES = [
     "i32", "i64", "conversions", "local_get", "local_set", "local_tee",
     "call", "block", "loop", "if", "br", "br_if", "return", "memory",
