@@ -1,5 +1,13 @@
 # WebAssembly notes
 
+GC is in, and it runs only with `--post`. Struct and array types decode. `struct.new`, `struct.get`, `array.new`, and `array.get` run. `ref.test` returns 0 or 1. `ref.cast` traps when the cast fails. Wasm 1.0 mode and the default mode reject a GC module with exit 4. The same module loads with `--post`. `struct.0.wasm` is the module used for that check.
+
+The official GC files were converted into `/tmp/wasm-gc`. `run_core.py --post --root /tmp/wasm-gc` passes every converted file: `array` 48, `array_copy` 42, `array_fill` 29, `array_init_data` 45, `array_init_elem` 33, `array_new_data` 24, `array_new_elem` 19, `binary-gc` 1, `br_on_cast` 38, `br_on_cast_fail` 38, `extern` 21, `i31` 65, `ref_cast` 52, `ref_eq` 88, `ref_test` 73, `struct` 25, and `type-subtyping` 79. That is 17 files, 720 commands, fail 0, skip 0.
+
+A failed cast traps. The call-depth limit is 200. A deeper recursive call reports exhaustion. The earlier limit of 256 overflowed the host stack after the GC call frame grew, and the factorial exhaustion case then exited 98 instead of printing `exhaust`.
+
+The 73 Wasm 1.0 files still pass 18480 commands with `--wasm1`. The 105 local cases still match. The five text samples still match. The past-1.0 files still pass 6412 commands with `--post`. The multi-value and reference slice still passes 1403 commands with `--post`. The SIMD files still pass 25514 commands. The exception files still pass 84 commands. No compiler bug appeared. The port still uses no `wild`.
+
 Exceptions are in, and they run only with `--post`. The legacy proposal is the one this turn implements: a tag, `try`, `catch`, `catch_all`, `delegate`, `throw`, and `rethrow`. A throw with no handler traps. Wasm 1.0 mode rejects a tag section, a tag import, and the exception opcodes. `throw.0.wasm` exits 4 under `--wasm1` and under the default mode. The same module loads with `--post`. `throw-if i32 10` prints `trap`.
 
 The official legacy files were converted with `wast2json --enable-exceptions --enable-tail-call` into `/tmp/wasm-eh`. `run_core.py --post --root /tmp/wasm-eh` treats `assert_exception` as a trap, because an unhandled throw traps. The runner counts assertions and not the module or register commands. `throw` passes 10, `rethrow` passes 15, `try_catch` passes 37, and `try_delegate` passes 22. Fail 0. Skip 0. The JSON command counts are 11, 16, 41, and 23. `try_catch` uses the store, because the later modules import a tag and a function from the registered module.

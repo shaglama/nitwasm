@@ -405,3 +405,48 @@ SIMD files: 58
 SIMD commands passed: 25514
 SIMD commands failed: 0
 SIMD commands skipped: 0
+
+GC --post. Converted official GC files under /tmp/wasm-gc.
+array pass pass 48 fail 0 skipped 0
+array_copy pass pass 42 fail 0 skipped 0
+array_fill pass pass 29 fail 0 skipped 0
+array_init_data pass pass 45 fail 0 skipped 0
+array_init_elem pass pass 33 fail 0 skipped 0
+array_new_data pass pass 24 fail 0 skipped 0
+array_new_elem pass pass 19 fail 0 skipped 0
+binary-gc pass pass 1 fail 0 skipped 0
+br_on_cast pass pass 38 fail 0 skipped 0
+br_on_cast_fail pass pass 38 fail 0 skipped 0
+extern pass pass 21 fail 0 skipped 0
+i31 pass pass 65 fail 0 skipped 0
+ref_cast pass pass 52 fail 0 skipped 0
+ref_eq pass pass 88 fail 0 skipped 0
+ref_test pass pass 73 fail 0 skipped 0
+struct pass pass 25 fail 0 skipped 0
+type-subtyping pass pass 79 fail 0 skipped 0
+GC files: 17
+GC commands passed: 720
+GC commands failed: 0
+GC commands skipped: 0
+struct.0.wasm under --wasm1 exits 4. The default mode also exits 4. The same module loads with --post.
+Call-depth limit: 200. A deeper recursive call prints exhaust.
+Wasm 1.0 rerun --wasm1 files: 73
+Wasm 1.0 commands passed: 18480
+Wasm 1.0 commands failed: 0
+Wasm 1.0 commands skipped: 0
+local matches: 105
+local differences: 0
+valid text cases: 5
+valid text failures: 0
+past-1.0 --post commands passed: 6412
+past-1.0 --post commands failed: 0
+slice --post commands passed: 1403
+slice --post commands failed: 0
+SIMD files: 58
+SIMD commands passed: 25514
+SIMD commands failed: 0
+SIMD commands skipped: 0
+exception files: 4
+exception commands passed: 84
+exception commands failed: 0
+exception commands skipped: 0

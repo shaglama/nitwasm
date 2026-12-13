@@ -421,12 +421,105 @@ pub func:export_ret = int64(Module->:m, string:name) {
 
 func:is_ref = int64(int64:vt) never fails {
     if (vt == 112i64 || vt == 111i64) { pass 1i64; }
+    if (vt >= 200i64 && vt <= 206i64) { pass 1i64; }
+    if (vt >= 106i64 && vt <= 110i64) { pass 1i64; }
+    if (vt >= 113i64 && vt <= 115i64) { pass 1i64; }
+    if (vt >= 1099511627776i64) { pass 1i64; }
     pass 0i64;
+};
+
+func:ref_heap = int64(int64:vt) never fails {
+    if (vt == 200i64) { pass 112i64; }
+    if (vt == 201i64) { pass 111i64; }
+    if (vt == 202i64) { pass 110i64; }
+    if (vt == 203i64) { pass 109i64; }
+    if (vt == 204i64) { pass 108i64; }
+    if (vt == 205i64) { pass 107i64; }
+    if (vt == 206i64) { pass 106i64; }
+    if (vt < 1099511627776i64) { pass vt; }
+    int64:idx = vt - 1099511627776i64;
+    if (idx >= 549755813888i64) { idx = idx - 549755813888i64; }
+    pass idx;
+};
+
+func:ref_nullable = int64(int64:vt) never fails {
+    if (vt >= 200i64 && vt <= 206i64) { pass 0i64; }
+    if (vt >= 1099511627776i64) {
+        if (vt >= 1649267441664i64) { pass 1i64; }
+        pass 0i64;
+    }
+    pass 1i64;
+};
+
+func:type_sub = int64(Module->:m, int64:got, int64:want) never fails {
+    if (got == want) { pass 1i64; }
+    int64:guard = 0i64;
+    int64:cur = got;
+    while (guard < 64i64) decreases 64i64 - guard {
+        if (cur < 0i64 || cur >= m.type_super.count) { pass 0i64; }
+        int64:super = m.type_super[cur];
+        if (super < 0i64) { pass 0i64; }
+        if (super == want) { pass 1i64; }
+        cur = super;
+        guard = guard + 1i64;
+    }
+    pass 0i64;
+};
+
+func:top_heap = int64(Module->:m, int64:heap) never fails {
+    if (heap == 111i64 || heap == 114i64) { pass 111i64; }
+    if (heap == 112i64 || heap == 115i64) { pass 112i64; }
+    if (heap >= 0i64 && heap < m.type_kind.count && m.type_kind[heap] == 0i64) { pass 112i64; }
+    pass 110i64;
+};
+
+func:heap_sub = int64(Module->:m, int64:got, int64:want) never fails {
+    if (got == want) { pass 1i64; }
+    if (want == 110i64) {
+        if (got == 109i64 || got == 108i64 || got == 107i64 || got == 106i64 || got == 113i64) { pass 1i64; }
+        if (got < m.type_kind.count && (m.type_kind[got] == 1i64 || m.type_kind[got] == 2i64)) { pass 1i64; }
+    }
+    if (want == 109i64) {
+        if (got == 108i64 || got == 107i64 || got == 106i64 || got == 113i64) { pass 1i64; }
+        if (got < m.type_kind.count && (m.type_kind[got] == 1i64 || m.type_kind[got] == 2i64)) { pass 1i64; }
+    }
+    if (want == 107i64 && got < m.type_kind.count && m.type_kind[got] == 1i64) { pass 1i64; }
+    if (want == 106i64 && got < m.type_kind.count && m.type_kind[got] == 2i64) { pass 1i64; }
+    if (want == 112i64 && got == 115i64) { pass 1i64; }
+    if (want == 111i64 && got == 114i64) { pass 1i64; }
+    if (want == 112i64 && got >= 0i64 && got < m.type_kind.count && m.type_kind[got] == 0i64) { pass 1i64; }
+    if (got == 115i64 && want >= 0i64 && want < m.type_kind.count && m.type_kind[want] == 0i64) { pass 1i64; }
+    if (got < m.type_kind.count && want < m.type_kind.count) {
+        if (raw deft_sub(m, got, m, want) != 0i64) { pass 1i64; }
+        pass raw type_sub(m, got, want);
+    }
+    if (got == 113i64 && (want == 106i64 || want == 107i64 || want == 108i64 || want == 109i64 || want == 110i64)) { pass 1i64; }
+    if (got == 113i64 && want >= 0i64 && want < m.type_kind.count && (m.type_kind[want] == 1i64 || m.type_kind[want] == 2i64)) { pass 1i64; }
+    pass 0i64;
+};
+
+func:ref_fits = int64(Module->:m, int64:got, int64:want) never fails {
+    if (got == want) { pass 1i64; }
+    if (raw is_ref(got) == 0i64 || raw is_ref(want) == 0i64) { pass 0i64; }
+    if (raw ref_nullable(got) != 0i64 && raw ref_nullable(want) == 0i64) { pass 0i64; }
+    pass raw heap_sub(m, raw ref_heap(got), raw ref_heap(want));
 };
 
 func:skip_block = int64(string:data, int64:at) {
     uint8:b = relay byte_at(data, at);
     if (b == 64u8 || relay is_val(b => int64) != 0i64) { pass at + 1i64; }
+    if (b == 106u8 || b == 107u8 || b == 108u8 || b == 109u8 || b == 110u8 || b == 113u8 || b == 114u8 || b == 115u8) { pass at + 1i64; }
+    if (b == 99u8 || b == 100u8) {
+        int64:cursor = at + 1i64;
+        int64:n = 0i64;
+        while (n < 5i64) decreases 5i64 - n {
+            uint8:piece = relay byte_at(data, cursor);
+            cursor = cursor + 1i64;
+            if ((piece & 128u8) == 0u8) { pass cursor; }
+            n = n + 1i64;
+        }
+        fail BadWasm;
+    }
     int64:cursor = at;
     int64:n = 0i64;
     while (n < 5i64) decreases 5i64 - n {
@@ -446,9 +539,46 @@ func:read_block = NIL(Module->:m, int64->:at, int64->:params, int64->:rets, int6
     (<-ty) = 0i64 - 1i64;
     (<-form) = 0i64;
     if (b == 64u8) { pass NIL; }
-    if (relay is_val(b => int64) != 0i64) {
+    if (relay is_val(b => int64) != 0i64 || (b >= 106u8 && b <= 110u8) || (b >= 113u8 && b <= 115u8)) {
+        if (m.post == 0i64 && b != 127u8 && b != 126u8 && b != 125u8 && b != 124u8 && b != 112u8 && b != 111u8) { fail BadWasm; }
         (<-rets) = 1i64;
         (<-ty) = b => int64;
+        pass NIL;
+    }
+    if (b == 99u8 || b == 100u8) {
+        if (m.post == 0i64) { fail BadWasm; }
+        int64:heap = relay read_s33(m.bytes, at);
+        int64:nullable = 0i64;
+        if (b == 99u8) { nullable = 1i64; }
+        int64:packed = 0i64;
+        if (heap >= 0i64) {
+            packed = 1099511627776i64 + heap;
+            if (nullable != 0i64) { packed = packed + 549755813888i64; }
+        } else {
+            if (nullable != 0i64 || heap == 0i64 - 15i64 || heap == 0i64 - 14i64 || heap == 0i64 - 13i64) {
+                if (heap == 0i64 - 16i64) { packed = 112i64; }
+                if (heap == 0i64 - 17i64) { packed = 111i64; }
+                if (heap == 0i64 - 18i64) { packed = 110i64; }
+                if (heap == 0i64 - 19i64) { packed = 109i64; }
+                if (heap == 0i64 - 20i64) { packed = 108i64; }
+                if (heap == 0i64 - 21i64) { packed = 107i64; }
+                if (heap == 0i64 - 22i64) { packed = 106i64; }
+                if (heap == 0i64 - 15i64) { packed = 113i64; }
+                if (heap == 0i64 - 14i64) { packed = 114i64; }
+                if (heap == 0i64 - 13i64) { packed = 115i64; }
+            } else {
+                if (heap == 0i64 - 16i64) { packed = 200i64; }
+                if (heap == 0i64 - 17i64) { packed = 201i64; }
+                if (heap == 0i64 - 18i64) { packed = 202i64; }
+                if (heap == 0i64 - 19i64) { packed = 203i64; }
+                if (heap == 0i64 - 20i64) { packed = 204i64; }
+                if (heap == 0i64 - 21i64) { packed = 205i64; }
+                if (heap == 0i64 - 22i64) { packed = 206i64; }
+            }
+        }
+        if (packed == 0i64) { fail BadWasm; }
+        (<-rets) = 1i64;
+        (<-ty) = packed;
         pass NIL;
     }
     int64:value = b => int64;
@@ -509,9 +639,37 @@ func:fn_declared = int64(Module->:m, int64:fi) never fails {
 
 func:skip_imm = int64(string:data, int64:at, uint8:op) {
     if (op == 2u8 || op == 3u8 || op == 4u8) { pass relay skip_block(data, at); }
-    if (op == 208u8 || op == 210u8 || op == 37u8 || op == 38u8) {
+    if (op == 208u8) {
+        int64:cursor = at;
+        discard(relay read_s33(data, @cursor));
+        pass cursor;
+    }
+    if (op == 210u8 || op == 213u8 || op == 214u8 || op == 37u8 || op == 38u8) {
         int64:cursor = at;
         discard(relay read_u32(data, @cursor));
+        pass cursor;
+    }
+    if (op == 251u8) {
+        int64:cursor = at;
+        int64:sub = relay read_u32(data, @cursor);
+        if (sub <= 14i64 && sub != 15i64) {
+            if (sub != 11i64 && sub != 12i64 && sub != 13i64 && sub != 14i64) { discard(relay read_u32(data, @cursor)); }
+            if (sub == 2i64 || sub == 3i64 || sub == 4i64 || sub == 5i64 || sub == 8i64 || sub == 9i64 || sub == 10i64) { discard(relay read_u32(data, @cursor)); }
+            if (sub >= 11i64 && sub <= 14i64) { discard(relay read_u32(data, @cursor)); }
+        }
+        if (sub == 16i64) { discard(relay read_u32(data, @cursor)); }
+        if (sub == 17i64 || sub == 18i64 || sub == 19i64) {
+            discard(relay read_u32(data, @cursor));
+            discard(relay read_u32(data, @cursor));
+        }
+        if (sub >= 20i64 && sub <= 23i64) { discard(relay read_s33(data, @cursor)); }
+        if (sub == 24i64 || sub == 25i64) {
+            discard(relay byte_at(data, cursor));
+            cursor = cursor + 1i64;
+            discard(relay read_u32(data, @cursor));
+            discard(relay read_s33(data, @cursor));
+            discard(relay read_s33(data, @cursor));
+        }
         pass cursor;
     }
     if (op == 28u8) {
@@ -885,7 +1043,7 @@ func:validate = NIL(Module->:m, int64:fi) {
             at = at + 1i64;
             int64:tbi = reserved => int64;
             if (tbi >= m.table_lo.count || tidx >= m.types.count) { fail BadWasm; }
-            if (m.table_elem[tbi] != 112i64) { fail BadWasm; }
+            if (raw func_table(m, m.table_elem[tbi]) == 0i64) { fail BadWasm; }
             int64:topc = ckind.count - 1i64;
             int64:deadc = cdead[topc];
             int64:heightc = cheight[topc];
@@ -1021,7 +1179,7 @@ func:validate = NIL(Module->:m, int64:fi) {
                         if (dead == 0i64) {
                             int64:ri = 0i64;
                             while (ri < carity[top]) decreases carity[top] - ri {
-                                if (kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
+                                if (raw ref_fits(m, kinds[height + ri], relay label_ty(m, cform[top], cartype[top], ri)) == 0i64 && kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
                                 ri = ri + 1i64;
                             }
                         }
@@ -1050,7 +1208,7 @@ func:validate = NIL(Module->:m, int64:fi) {
                             int64:ri = 0i64;
                             while (ri < carity[top]) decreases carity[top] - ri {
                                 if (kinds.count > height + ri) {
-                                    if (kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
+                                    if (raw ref_fits(m, kinds[height + ri], relay label_ty(m, cform[top], cartype[top], ri)) == 0i64 && kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
                                 } else {
                                     if (dead == 0i64) { fail BadWasm; }
                                 }
@@ -1107,7 +1265,7 @@ func:validate = NIL(Module->:m, int64:fi) {
                                     if (ckind[label] == 3i64) { wantb = m.param_ty[m.type_at[cartype[label]] + bi]; }
                                     int64:slot = kinds.count - needb + bi;
                                     if (slot >= height && slot < kinds.count) {
-                                        if (kinds[slot] != wantb) { fail BadWasm; }
+                                        if (raw ref_fits(m, kinds[slot], wantb) == 0i64 && kinds[slot] != wantb) { fail BadWasm; }
                                     } else {
                                         if (dead == 0i64) { fail BadWasm; }
                                     }
@@ -1283,7 +1441,7 @@ func:validate = NIL(Module->:m, int64:fi) {
                                                                                             if (wantb != wantfirst) { fail BadWasm; }
                                                                                             int64:slot = kinds.count - arityb + bi;
                                                                                             if (slot >= height && slot < kinds.count) {
-                                                                                                if (kinds[slot] != wantb) { fail BadWasm; }
+                                                                                                if (raw ref_fits(m, kinds[slot], wantb) == 0i64 && kinds[slot] != wantb) { fail BadWasm; }
                                                                                             } else {
                                                                                                 if (dead == 0i64) { fail BadWasm; }
                                                                                             }
@@ -1305,7 +1463,7 @@ func:validate = NIL(Module->:m, int64:fi) {
                                                                                             if (dead == 0i64) {
                                                                                                 if (kinds.count < height + 1i64) { fail BadWasm; }
                                                                                                 int64:gotk = kinds[kinds.count - 1i64];
-                                                                                                if (gotk != 112i64 && gotk != 111i64) { fail BadWasm; }
+                                                                                                if (raw is_ref(gotk) == 0i64) { fail BadWasm; }
                                                                                                 List<int64>: dropped = relay drop_to(@kinds, kinds.count - 1i64);
                                                                                                 kinds = move(dropped);
                                                                                                 drop list_push(@kinds, 127i64);
@@ -2016,6 +2174,7 @@ func:tail_prep = int64(Module->:m, uint8:op, int64->:at, int64:linked, int64:ins
         if (sloti < 0i64 || sloti >= m.table_lo[0i64]) { fail Trap; }
         int64:entry = raw tab_get(linked, inst, tab, tbanks, tab_owner, m.table_base[0i64] + sloti);
         if (entry < 0i64) { fail Trap; }
+        entry = raw func_raw(entry);
         callee = entry;
         if (linked != 0i64) { callee = entry - ((entry / 1048576i64) * 1048576i64); }
     }
@@ -2035,6 +2194,13 @@ func:tail_prep = int64(Module->:m, uint8:op, int64->:at, int64:linked, int64:ins
     pass callee;
 };
 
+func:func_table = int64(Module->:m, int64:elem) never fails {
+    if (raw ref_heap(elem) == 112i64 || elem == 115i64) { pass 1i64; }
+    int64:heap = raw ref_heap(elem);
+    if (heap >= 0i64 && heap < m.type_kind.count && m.type_kind[heap] == 0i64) { pass 1i64; }
+    pass 0i64;
+};
+
 func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Module->:guest1, Module->:guest2, List<Module>->:mods, List<int64>->:tab, List<List<int64>>->:tbanks, List<int64>->:tab_owner, List<int64>->:vals, List<int64>->:argv, int64->:owner, int64->:dst, int64->:rets) {
     int64:tidx = relay read_u32(m.bytes, at);
     uint8:reserved = relay byte_at(m.bytes, <-at);
@@ -2048,6 +2214,7 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
     if (sloti < 0i64 || sloti >= m.table_lo[tbi]) { fail Trap; }
     int64:entry = raw tab_get(linked, inst, tab, tbanks, tab_owner, m.table_base[tbi] + sloti);
     if (entry < 0i64) { fail Trap; }
+    entry = raw func_raw(entry);
     (<-owner) = entry / 1048576i64;
     int64:callee = entry - ((<-owner) * 1048576i64);
     (<-dst) = inst;
@@ -2059,16 +2226,17 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
         int64:actual_ty = em.funcs[callee];
         FuncType:want_ty = m.types[tidx];
         FuncType:got_ty = em.types[actual_ty];
-        if (want_ty.params != got_ty.params || want_ty.rets != got_ty.rets || want_ty.ret != got_ty.ret) { fail Trap; }
+        if (m.post != 0i64 && raw deft_sub(em, actual_ty, m, tidx) == 0i64) { fail Trap; }
+        if (m.post == 0i64 && (want_ty.params != got_ty.params || want_ty.rets != got_ty.rets || want_ty.ret != got_ty.ret)) { fail Trap; }
         int64:rr = 0i64;
-        while (rr < want_ty.rets) decreases want_ty.rets - rr {
+        while (m.post == 0i64 && rr < want_ty.rets) decreases want_ty.rets - rr {
             if (m.ret_ty[m.ret_at[tidx] + rr] != em.ret_ty[em.ret_at[actual_ty] + rr]) { fail Trap; }
             rr = rr + 1i64;
         }
         int64:basew = m.type_at[tidx];
         int64:baseg = em.type_at[actual_ty];
         int64:pp = 0i64;
-        while (pp < want_ty.params) decreases want_ty.params - pp {
+        while (m.post == 0i64 && pp < want_ty.params) decreases want_ty.params - pp {
             if (m.param_ty[basew + pp] != em.param_ty[baseg + pp]) { fail Trap; }
             pp = pp + 1i64;
         }
@@ -2102,9 +2270,15 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
     FuncType:got = m.types[actual];
     if ((<-owner) == 1i64) { got = guest1.types[actual]; }
     if ((<-owner) == 2i64) { got = guest2.types[actual]; }
-    if (want.params != got.params || want.rets != got.rets || want.ret != got.ret) { fail Trap; }
+    if (m.post != 0i64) {
+        int64:subok = raw deft_sub(m, actual, m, tidx);
+        if ((<-owner) == 1i64) { subok = raw deft_sub(guest1, actual, m, tidx); }
+        if ((<-owner) == 2i64) { subok = raw deft_sub(guest2, actual, m, tidx); }
+        if (subok == 0i64) { fail Trap; }
+    }
+    if (m.post == 0i64 && (want.params != got.params || want.rets != got.rets || want.ret != got.ret)) { fail Trap; }
     int64:rr2 = 0i64;
-    while (rr2 < want.rets) decreases want.rets - rr2 {
+    while (m.post == 0i64 && rr2 < want.rets) decreases want.rets - rr2 {
         int64:guest_ret = m.ret_ty[m.ret_at[actual] + rr2];
         if ((<-owner) == 1i64) { guest_ret = guest1.ret_ty[guest1.ret_at[actual] + rr2]; }
         if ((<-owner) == 2i64) { guest_ret = guest2.ret_ty[guest2.ret_at[actual] + rr2]; }
@@ -2116,7 +2290,7 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
     if ((<-owner) == 1i64) { baseg2 = guest1.type_at[actual]; }
     if ((<-owner) == 2i64) { baseg2 = guest2.type_at[actual]; }
     int64:p = 0i64;
-    while (p < want.params) decreases want.params - p {
+    while (m.post == 0i64 && p < want.params) decreases want.params - p {
         int64:guest_ty = m.param_ty[baseg2 + p];
         if ((<-owner) == 1i64) { guest_ty = guest1.param_ty[baseg2 + p]; }
         if ((<-owner) == 2i64) { guest_ty = guest2.param_ty[baseg2 + p]; }
@@ -2136,8 +2310,809 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
     pass callee;
 };
 
-func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, int64:linked, int64:slot, List<Module>->:mods, List<List<uint8>>->:mems, List<List<int64>>->:gbank, List<List<int64>>->:tbanks, List<int64>->:link_slot, List<int64>->:link_fn, List<int64>->:link_base, List<int64>->:gown, List<int64>->:gidx, List<int64>->:gbase, List<int64>->:mem_owner, List<int64>->:tab_owner, List<int64>->:mem_cap, List<int64>->:drops, List<List<int64>>->:drop_banks, List<int64>->:produced, List<int64>->:produced_ty, List<int64>->:vlo, List<int64>->:vhi, List<List<int64>>->:tag_bank, List<int64>->:ex_flag, List<int64>->:ex_id, List<int64>->:ex_vals) {
-    if (depth > 256i64) { fail Exhaust; }
+func:heap_ref = int64(int64:index) never fails {
+    pass 2305843009213693952i64 + index;
+};
+
+func:i31_ref = int64(int64:bits) never fails {
+    pass 4611686018427387904i64 + (bits & 4294967295i64);
+};
+
+func:is_heap_ref = int64(int64:val) never fails {
+    if (val >= 2305843009213693952i64 && val < 4611686018427387904i64) { pass 1i64; }
+    pass 0i64;
+};
+
+func:is_i31_ref = int64(int64:val) never fails {
+    if (val >= 4611686018427387904i64 && val < 4611686022722355200i64) { pass 1i64; }
+    pass 0i64;
+};
+
+func:func_ref = int64(int64:item) never fails {
+    if (item < 0i64) { pass item; }
+    pass 4611686022722355200i64 + item;
+};
+
+func:is_func_ref = int64(int64:val) never fails {
+    if (val >= 4611686022722355200i64 && val < 4611687122863980544i64) { pass 1i64; }
+    pass 0i64;
+};
+
+func:func_raw = int64(int64:val) never fails {
+    if (raw is_func_ref(val) == 0i64) { pass val; }
+    pass val - 4611686022722355200i64;
+};
+
+func:heap_slot = int64(List<int64>->:heap, int64:val, int64:field) {
+    if (raw is_heap_ref(val) == 0i64) { fail Trap; }
+    int64:index = val - 2305843009213693952i64;
+    if (index < 0i64 || (index * 4i64) + field >= heap.count) { fail Trap; }
+    pass (<-heap)[(index * 4i64) + field];
+};
+
+func:field_kind = int64(Module->:m, int64:ty, int64:field) {
+    if (ty < 0i64 || ty >= m.type_kind.count) { fail BadWasm; }
+    if (field < 0i64 || field >= m.field_n[ty]) { fail BadWasm; }
+    pass m.field_ty[m.field_at[ty] + field];
+};
+
+func:unpack_field = int64(int64:stored, int64:kind, int64:signed) never fails {
+    if (kind == 120i64) {
+        int64:bits = stored & 255i64;
+        if (signed != 0i64 && bits >= 128i64) { pass bits - 256i64; }
+        pass bits;
+    }
+    if (kind == 119i64) {
+        int64:bits = stored & 65535i64;
+        if (signed != 0i64 && bits >= 32768i64) { pass bits - 65536i64; }
+        pass bits;
+    }
+    pass stored;
+};
+
+func:runtime_heap = int64(List<int64>->:heap, int64:val) never fails {
+    if (raw is_i31_ref(val) != 0i64) { pass 108i64; }
+    if (raw is_heap_ref(val) == 0i64) { pass 0i64 - 1i64; }
+    int64:index = val - 2305843009213693952i64;
+    if ((index * 4i64) + 1i64 >= heap.count) { pass 0i64 - 1i64; }
+    pass (<-heap)[(index * 4i64) + 1i64];
+};
+
+func:cast_ok = int64(Module->:m, List<int64>->:heap, int64:val, int64:heapty, int64:nullable) never fails {
+    if (val < 0i64) {
+        if (nullable != 0i64) { pass 1i64; }
+        pass 0i64;
+    }
+    int64:want = heapty;
+    if (heapty < 0i64) {
+        if (heapty == 0i64 - 16i64) { want = 112i64; }
+        if (heapty == 0i64 - 17i64) { want = 111i64; }
+        if (heapty == 0i64 - 18i64) { want = 110i64; }
+        if (heapty == 0i64 - 19i64) { want = 109i64; }
+        if (heapty == 0i64 - 20i64) { want = 108i64; }
+        if (heapty == 0i64 - 21i64) { want = 107i64; }
+        if (heapty == 0i64 - 22i64) { want = 106i64; }
+        if (heapty == 0i64 - 15i64) { want = 113i64; }
+        if (heapty == 0i64 - 14i64) { want = 114i64; }
+        if (heapty == 0i64 - 13i64) { want = 115i64; }
+    }
+    if (raw is_func_ref(val) != 0i64) {
+        int64:rawi = raw func_raw(val);
+        int64:fi = rawi;
+        if (rawi >= 1048576i64) { fi = rawi - ((rawi / 1048576i64) * 1048576i64); }
+        if (fi < 0i64 || fi >= m.funcs.count) { pass 0i64; }
+        pass raw heap_sub(m, m.funcs[fi], want);
+    }
+    int64:got = raw runtime_heap(heap, val);
+    if (got < 0i64) {
+        if (want == 111i64 || want == 110i64) { pass 1i64; }
+        pass 0i64;
+    }
+    if (raw is_heap_ref(val) != 0i64) {
+        int64:index = val - 2305843009213693952i64;
+        if ((index * 4i64) < heap.count && (<-heap)[index * 4i64] == 3i64) { got = 111i64; }
+    }
+    pass raw heap_sub(m, got, want);
+};
+
+func:alloc_obj = int64(List<int64>->:heap, List<int64>->:hdata, int64:kind, int64:ty, int64:count) {
+    int64:index = heap.count / 4i64;
+    drop list_push(heap, kind);
+    drop list_push(heap, ty);
+    drop list_push(heap, hdata.count);
+    drop list_push(heap, count);
+    int64:i = 0i64;
+    while (i < count) decreases count - i {
+        drop list_push(hdata, 0i64);
+        i = i + 1i64;
+    }
+    pass raw heap_ref(index);
+};
+
+
+func:elem_raw = int64(Module->:m, List<int64>->:gvals, List<int64>->:heap, List<int64>->:hdata, int64:seg, int64:index) {
+    int64:slot = m.elem_at[seg] + index;
+    if (slot < m.elem_expr_len.count && m.elem_expr_len[slot] > 0i64) {
+        List<int64>:cvals = raw list_init::<int64>(4i64);
+        pass relay eval_const(m, m.elem_expr_at[slot], m.elem_expr_at[slot] + m.elem_expr_len[slot], gvals, heap, hdata, @cvals);
+    }
+    pass raw func_ref(m.elem_idx[slot]);
+};
+
+func:fill_elems = NIL(Module->:m, List<int64>->:gvals, List<int64>->:heap, List<int64>->:hdata, int64:owner) {
+    int64:total = m.elem_idx.count;
+    int64:obj = relay alloc_obj(heap, hdata, 4i64, owner, total);
+    int64:start = relay heap_slot(heap, obj, 2i64);
+    int64:seg = 0i64;
+    while (seg < m.elem_n.count) decreases m.elem_n.count - seg {
+        int64:k = 0i64;
+        while (k < m.elem_n[seg]) decreases m.elem_n[seg] - k {
+            int64:slot = m.elem_at[seg] + k;
+            if (slot < total) {
+                int64:got = relay elem_raw(m, gvals, heap, hdata, seg, k);
+                (<-hdata)[start + slot] = got;
+            }
+            k = k + 1i64;
+        }
+        seg = seg + 1i64;
+    }
+    pass NIL;
+};
+
+func:elem_value = int64(Module->:m, List<int64>->:gvals, List<int64>->:heap, List<int64>->:hdata, int64:seg, int64:index, int64:owner) {
+    int64:slot = m.elem_at[seg] + index;
+    int64:hi = 0i64;
+    while ((hi * 4i64) + 3i64 < heap.count) decreases heap.count - (hi * 4i64) {
+        if ((<-heap)[hi * 4i64] == 4i64 && (<-heap)[(hi * 4i64) + 1i64] == owner) {
+            int64:start = (<-heap)[(hi * 4i64) + 2i64];
+            int64:n = (<-heap)[(hi * 4i64) + 3i64];
+            if (slot >= 0i64 && slot < n) { pass (<-hdata)[start + slot]; }
+        }
+        hi = hi + 1i64;
+    }
+    pass relay elem_raw(m, gvals, heap, hdata, seg, index);
+};
+
+func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:vals, List<int64>->:heap, List<int64>->:hdata, List<uint8>->:mem, List<int64>->:drops, List<int64>->:gvals, List<int64>->:vlo, List<int64>->:vhi) {
+    if (op == 211u8) {
+        if (vals.count < 2i64) { fail BadWasm; }
+        int64:right = vals[vals.count - 1i64];
+        int64:left = vals[vals.count - 2i64];
+        List<int64>:dropped = relay drop_to(@vals, vals.count - 2i64);
+        vals = move(dropped);
+        int64:yes = 0i64;
+        if (left == right) { yes = 1i64; }
+        drop list_push(@vals, yes);
+        pass move(vals);
+    }
+    if (op == 212u8) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        if (vals[vals.count - 1i64] < 0i64) { fail Trap; }
+        pass move(vals);
+    }
+    if (op != 251u8) { fail BadWasm; }
+    int64:sub = relay read_u32(m.bytes, at);
+    if (sub == 28i64) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        int64:bits = vals[vals.count - 1i64];
+        vals[vals.count - 1i64] = raw i31_ref(bits);
+        pass move(vals);
+    }
+    if (sub == 29i64 || sub == 30i64) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        int64:refv = vals[vals.count - 1i64];
+        if (refv < 0i64) { fail Trap; }
+        if (raw is_i31_ref(refv) == 0i64) { fail BadWasm; }
+        int64:bits = refv - 4611686018427387904i64;
+        if (sub == 30i64) { bits = bits & 2147483647i64; }
+        if (sub == 29i64 && bits >= 2147483648i64) { bits = bits - 4294967296i64; }
+        if (sub == 29i64) { bits = bits & 2147483647i64; if ((refv - 4611686018427387904i64) >= 2147483648i64) { bits = bits - 2147483648i64; } }
+        vals[vals.count - 1i64] = bits & 4294967295i64;
+        if (sub == 29i64) {
+            int64:rawbits = (refv - 4611686018427387904i64) & 2147483647i64;
+            if (rawbits >= 1073741824i64) { rawbits = rawbits - 2147483648i64; }
+            vals[vals.count - 1i64] = raw i32_bits(rawbits);
+        }
+        pass move(vals);
+    }
+    if (sub == 26i64 || sub == 27i64) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        int64:refv = vals[vals.count - 1i64];
+        if (sub == 27i64 && refv >= 0i64) {
+            int64:boxed = relay alloc_obj(heap, hdata, 3i64, 111i64, 1i64);
+            int64:slot = relay heap_slot(heap, boxed, 2i64);
+            (<-hdata)[slot] = refv;
+            int64:bindex = boxed - 2305843009213693952i64;
+            (<-heap)[(bindex * 4i64) + 3i64] = refv;
+            vals[vals.count - 1i64] = boxed;
+        }
+        if (sub == 26i64 && raw is_heap_ref(refv) != 0i64) {
+            int64:index = refv - 2305843009213693952i64;
+            if ((index * 4i64) < heap.count && (<-heap)[index * 4i64] == 3i64) {
+                int64:slot = relay heap_slot(heap, refv, 2i64);
+                vals[vals.count - 1i64] = (<-hdata)[slot];
+            }
+        }
+        pass move(vals);
+    }
+    if (sub == 15i64) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        int64:refv = vals[vals.count - 1i64];
+        if (refv < 0i64) { fail Trap; }
+        int64:n = relay heap_slot(heap, refv, 3i64);
+        vals[vals.count - 1i64] = n;
+        pass move(vals);
+    }
+    if (sub == 20i64 || sub == 21i64 || sub == 22i64 || sub == 23i64) {
+        int64:heapty = relay read_s33(m.bytes, at);
+        if (vals.count < 1i64) { fail BadWasm; }
+        int64:refv = vals[vals.count - 1i64];
+        int64:nullable = 0i64;
+        if (sub == 21i64 || sub == 23i64) { nullable = 1i64; }
+        int64:ok = raw cast_ok(m, heap, refv, heapty, nullable);
+        if (sub == 20i64 || sub == 21i64) {
+            vals[vals.count - 1i64] = ok;
+            pass move(vals);
+        }
+        if (ok == 0i64) { fail Trap; }
+        pass move(vals);
+    }
+    int64:ty = 0i64;
+    int64:field = 0i64;
+    if (sub <= 14i64 || (sub >= 16i64 && sub <= 19i64)) { ty = relay read_u32(m.bytes, at); }
+    if (sub >= 2i64 && sub <= 5i64) { field = relay read_u32(m.bytes, at); }
+    if (sub == 8i64 || sub == 9i64 || sub == 10i64 || sub == 17i64 || sub == 18i64 || sub == 19i64) { field = relay read_u32(m.bytes, at); }
+    if (sub == 0i64 || sub == 1i64) {
+        int64:n = m.field_n[ty];
+        int64:obj = relay alloc_obj(heap, hdata, 1i64, ty, n);
+        int64:start = relay heap_slot(heap, obj, 2i64);
+        int64:i = 0i64;
+        if (sub == 0i64) {
+            if (vals.count < n) { fail BadWasm; }
+            while (i < n) decreases n - i {
+                (<-hdata)[start + i] = vals[vals.count - n + i];
+                i = i + 1i64;
+            }
+            List<int64>:dropped = relay drop_to(@vals, vals.count - n);
+            vals = move(dropped);
+        }
+        if (sub == 1i64) {
+            i = 0i64;
+            while (i < n) decreases n - i {
+                int64:kind = relay field_kind(m, ty, i);
+                if (relay is_ref(kind) != 0i64) { (<-hdata)[start + i] = 0i64 - 1i64; }
+                i = i + 1i64;
+            }
+        }
+        drop list_push(@vals, obj);
+        pass move(vals);
+    }
+    if (sub >= 2i64 && sub <= 4i64) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        int64:refv = vals[vals.count - 1i64];
+        if (refv < 0i64) { fail Trap; }
+        int64:start = relay heap_slot(heap, refv, 2i64);
+        int64:kind = relay field_kind(m, ty, field);
+        int64:signed = 0i64;
+        if (sub == 3i64) { signed = 1i64; }
+        int64:got = raw unpack_field((<-hdata)[start + field], kind, signed);
+        if (kind == 119i64 || kind == 120i64) { got = raw i32_bits(got); }
+        vals[vals.count - 1i64] = got;
+        pass move(vals);
+    }
+    if (sub == 5i64) {
+        if (vals.count < 2i64) { fail BadWasm; }
+        int64:stored = vals[vals.count - 1i64];
+        int64:refv = vals[vals.count - 2i64];
+        if (refv < 0i64) { fail Trap; }
+        int64:start = relay heap_slot(heap, refv, 2i64);
+        (<-hdata)[start + field] = stored;
+        List<int64>:dropped = relay drop_to(@vals, vals.count - 2i64);
+        pass move(dropped);
+    }
+    if (sub == 6i64 || sub == 7i64) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        int64:n = vals[vals.count - 1i64];
+        int64:fill = 0i64;
+        if (sub == 6i64) {
+            if (vals.count < 2i64) { fail BadWasm; }
+            fill = vals[vals.count - 2i64];
+            List<int64>:dropped = relay drop_to(@vals, vals.count - 2i64);
+            vals = move(dropped);
+        } else {
+            List<int64>:dropped = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(dropped);
+        }
+        if (n < 0i64 || n > 1000000i64) { fail BadWasm; }
+        if (sub == 7i64) {
+            int64:ek = m.field_ty[m.field_at[ty]];
+            if (relay is_ref(ek) != 0i64) { fill = 0i64 - 1i64; }
+            if (ek == 123i64) { fill = relay vec_push(vlo, vhi, 0i64, 0i64); }
+        }
+        int64:obj = relay alloc_obj(heap, hdata, 2i64, ty, n);
+        int64:start = relay heap_slot(heap, obj, 2i64);
+        int64:i = 0i64;
+        while (i < n) decreases n - i {
+            (<-hdata)[start + i] = fill;
+            i = i + 1i64;
+        }
+        drop list_push(@vals, obj);
+        pass move(vals);
+    }
+    if (sub == 8i64) {
+        int64:n = field;
+        if (vals.count < n) { fail BadWasm; }
+        int64:obj = relay alloc_obj(heap, hdata, 2i64, ty, n);
+        int64:start = relay heap_slot(heap, obj, 2i64);
+        int64:i = 0i64;
+        while (i < n) decreases n - i {
+            (<-hdata)[start + i] = vals[vals.count - n + i];
+            i = i + 1i64;
+        }
+        List<int64>:dropped = relay drop_to(@vals, vals.count - n);
+        vals = move(dropped);
+        drop list_push(@vals, obj);
+        pass move(vals);
+    }
+    if (sub == 11i64 || sub == 12i64 || sub == 13i64) {
+        if (vals.count < 2i64) { fail BadWasm; }
+        int64:idx = vals[vals.count - 1i64];
+        int64:refv = vals[vals.count - 2i64];
+        if (refv < 0i64) { fail Trap; }
+        int64:n = relay heap_slot(heap, refv, 3i64);
+        if (idx < 0i64 || idx >= n) { fail Trap; }
+        int64:start = relay heap_slot(heap, refv, 2i64);
+        int64:kind = m.field_ty[m.field_at[ty]];
+        int64:signed = 0i64;
+        if (sub == 12i64) { signed = 1i64; }
+        int64:got = raw unpack_field((<-hdata)[start + idx], kind, signed);
+        if (kind == 119i64 || kind == 120i64) { got = raw i32_bits(got); }
+        List<int64>:dropped = relay drop_to(@vals, vals.count - 2i64);
+        vals = move(dropped);
+        drop list_push(@vals, got);
+        pass move(vals);
+    }
+    if (sub == 14i64) {
+        if (vals.count < 3i64) { fail BadWasm; }
+        int64:stored = vals[vals.count - 1i64];
+        int64:idx = vals[vals.count - 2i64];
+        int64:refv = vals[vals.count - 3i64];
+        if (refv < 0i64) { fail Trap; }
+        int64:n = relay heap_slot(heap, refv, 3i64);
+        if (idx < 0i64 || idx >= n) { fail Trap; }
+        int64:start = relay heap_slot(heap, refv, 2i64);
+        (<-hdata)[start + idx] = stored;
+        List<int64>:dropped = relay drop_to(@vals, vals.count - 3i64);
+        pass move(dropped);
+    }
+
+    if (sub == 9i64 || sub == 18i64) {
+        if (field >= m.data_n.count) { fail BadWasm; }
+        if (vals.count < 2i64) { fail BadWasm; }
+        int64:n = vals[vals.count - 1i64];
+        int64:src = vals[vals.count - 2i64];
+        int64:dst = 0i64;
+        int64:refv = 0i64;
+        if (sub == 18i64) {
+            if (vals.count < 4i64) { fail BadWasm; }
+            src = vals[vals.count - 2i64];
+            dst = vals[vals.count - 3i64];
+            refv = vals[vals.count - 4i64];
+            n = vals[vals.count - 1i64];
+        }
+        int64:width = 4i64;
+        int64:kind = m.field_ty[m.field_at[ty]];
+        if (kind == 120i64) { width = 1i64; }
+        if (kind == 119i64) { width = 2i64; }
+        if (kind == 126i64 || kind == 124i64) { width = 8i64; }
+        if (kind == 123i64) { width = 16i64; }
+        int64:have = m.data_n[field];
+        if (field < drops.count && (<-drops)[field] != 0i64) { have = 0i64; }
+        if (n < 0i64 || src < 0i64 || src + (n * width) > have) { fail Trap; }
+        if (sub == 9i64) {
+            List<int64>:dropped = relay drop_to(@vals, vals.count - 2i64);
+            vals = move(dropped);
+            int64:obj = relay alloc_obj(heap, hdata, 2i64, ty, n);
+            int64:start = relay heap_slot(heap, obj, 2i64);
+            int64:i = 0i64;
+            while (i < n) decreases n - i {
+                int64:bits = 0i64;
+                int64:b = 0i64;
+                while (b < width && width <= 8i64) decreases width - b {
+                    int64:dat = m.data_at[field] + src + (i * width) + b;
+                    bits = bits | ((m.data_bytes[dat] => int64) << (b * 8i64));
+                    b = b + 1i64;
+                }
+                if (width == 16i64) {
+                    int64:lo = 0i64;
+                    int64:hi = 0i64;
+                    int64:vb = 0i64;
+                    while (vb < 8i64) decreases 8i64 - vb {
+                        int64:dat = m.data_at[field] + src + (i * width) + vb;
+                        lo = lo | ((m.data_bytes[dat] => int64) << (vb * 8i64));
+                        hi = hi | ((m.data_bytes[dat + 8i64] => int64) << (vb * 8i64));
+                        vb = vb + 1i64;
+                    }
+                    bits = relay vec_push(vlo, vhi, lo, hi);
+                }
+                (<-hdata)[start + i] = bits;
+                i = i + 1i64;
+            }
+            drop list_push(@vals, obj);
+            pass move(vals);
+        }
+        if (refv < 0i64) { fail Trap; }
+        int64:alen = relay heap_slot(heap, refv, 3i64);
+        if (dst < 0i64 || dst + n > alen) { fail Trap; }
+        int64:start = relay heap_slot(heap, refv, 2i64);
+        int64:i = 0i64;
+        while (i < n) decreases n - i {
+            int64:bits = 0i64;
+            int64:b = 0i64;
+            while (b < width && width <= 8i64) decreases width - b {
+                int64:dat = m.data_at[field] + src + (i * width) + b;
+                    bits = bits | ((m.data_bytes[dat] => int64) << (b * 8i64));
+                b = b + 1i64;
+            }
+            if (width == 16i64) {
+                int64:lo = 0i64;
+                int64:hi = 0i64;
+                int64:vb = 0i64;
+                while (vb < 8i64) decreases 8i64 - vb {
+                    int64:dat = m.data_at[field] + src + (i * width) + vb;
+                    lo = lo | ((m.data_bytes[dat] => int64) << (vb * 8i64));
+                    hi = hi | ((m.data_bytes[dat + 8i64] => int64) << (vb * 8i64));
+                    vb = vb + 1i64;
+                }
+                bits = relay vec_push(vlo, vhi, lo, hi);
+            }
+            (<-hdata)[start + dst + i] = bits;
+            i = i + 1i64;
+        }
+        List<int64>:dropped = relay drop_to(@vals, vals.count - 4i64);
+        pass move(dropped);
+    }
+    if (sub == 10i64 || sub == 19i64) {
+        if (field >= m.elem_n.count) { fail BadWasm; }
+        if (vals.count < 2i64) { fail BadWasm; }
+        int64:n = vals[vals.count - 1i64];
+        int64:src = vals[vals.count - 2i64];
+        int64:dst = 0i64;
+        int64:refv = 0i64;
+        if (sub == 19i64) {
+            if (vals.count < 4i64) { fail BadWasm; }
+            src = vals[vals.count - 2i64];
+            dst = vals[vals.count - 3i64];
+            refv = vals[vals.count - 4i64];
+        }
+        int64:have = m.elem_n[field];
+        int64:slot_drop = m.data_n.count + field;
+        if (slot_drop < drops.count && (<-drops)[slot_drop] != 0i64) { have = 0i64; }
+        if (n < 0i64 || src < 0i64 || src + n > have) { fail Trap; }
+        if (sub == 10i64) {
+            List<int64>:dropped = relay drop_to(@vals, vals.count - 2i64);
+            vals = move(dropped);
+            int64:obj = relay alloc_obj(heap, hdata, 2i64, ty, n);
+            int64:start = relay heap_slot(heap, obj, 2i64);
+            int64:i = 0i64;
+            while (i < n) decreases n - i {
+                int64:got = relay elem_value(m, gvals, heap, hdata, field, src + i, 0i64);
+                (<-hdata)[start + i] = got;
+                i = i + 1i64;
+            }
+            drop list_push(@vals, obj);
+            pass move(vals);
+        }
+        if (refv < 0i64) { fail Trap; }
+        int64:alen = relay heap_slot(heap, refv, 3i64);
+        if (dst < 0i64 || dst + n > alen) { fail Trap; }
+        int64:start = relay heap_slot(heap, refv, 2i64);
+        int64:i = 0i64;
+        while (i < n) decreases n - i {
+            int64:got = relay elem_value(m, gvals, heap, hdata, field, src + i, 0i64);
+                (<-hdata)[start + dst + i] = got;
+            i = i + 1i64;
+        }
+        List<int64>:dropped = relay drop_to(@vals, vals.count - 4i64);
+        pass move(dropped);
+    }
+    if (sub == 16i64) {
+        if (vals.count < 4i64) { fail BadWasm; }
+        int64:n = vals[vals.count - 1i64];
+        int64:fill = vals[vals.count - 2i64];
+        int64:dst = vals[vals.count - 3i64];
+        int64:refv = vals[vals.count - 4i64];
+        if (refv < 0i64) { fail Trap; }
+        int64:alen = relay heap_slot(heap, refv, 3i64);
+        if (n < 0i64 || dst < 0i64 || dst + n > alen) { fail Trap; }
+        int64:start = relay heap_slot(heap, refv, 2i64);
+        int64:i = 0i64;
+        while (i < n) decreases n - i {
+            (<-hdata)[start + dst + i] = fill;
+            i = i + 1i64;
+        }
+        List<int64>:dropped = relay drop_to(@vals, vals.count - 4i64);
+        pass move(dropped);
+    }
+    if (sub == 17i64) {
+        if (vals.count < 5i64) { fail BadWasm; }
+        int64:n = vals[vals.count - 1i64];
+        int64:src = vals[vals.count - 2i64];
+        int64:sref = vals[vals.count - 3i64];
+        int64:dst = vals[vals.count - 4i64];
+        int64:dref = vals[vals.count - 5i64];
+        if (dref < 0i64 || sref < 0i64) { fail Trap; }
+        int64:dn = relay heap_slot(heap, dref, 3i64);
+        int64:sn = relay heap_slot(heap, sref, 3i64);
+        if (n < 0i64 || dst < 0i64 || src < 0i64 || dst + n > dn || src + n > sn) { fail Trap; }
+        int64:dstart = relay heap_slot(heap, dref, 2i64);
+        int64:sstart = relay heap_slot(heap, sref, 2i64);
+        List<int64>:tmp = raw list_init::<int64>(n + 1i64);
+        int64:i = 0i64;
+        while (i < n) decreases n - i {
+            drop list_push(@tmp, (<-hdata)[sstart + src + i]);
+            i = i + 1i64;
+        }
+        i = 0i64;
+        while (i < n) decreases n - i {
+            (<-hdata)[dstart + dst + i] = tmp[i];
+            i = i + 1i64;
+        }
+        List<int64>:dropped = relay drop_to(@vals, vals.count - 5i64);
+        pass move(dropped);
+    }
+    fail BadWasm;
+};
+
+func:gc_check = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:kinds, int64:height, int64:dead) {
+    if (op == 211u8) {
+        List<int64>:a = relay pop_poly(m, @kinds, height, 109i64, dead);
+        kinds = move(a);
+        List<int64>:b = relay pop_poly(m, @kinds, height, 109i64, dead);
+        kinds = move(b);
+        drop list_push(@kinds, 127i64);
+        pass move(kinds);
+    }
+    if (op == 212u8) {
+        if (kinds.count > height) {
+            int64:got = kinds[kinds.count - 1i64];
+            if (raw is_ref(got) == 0i64 && dead == 0i64) { fail BadWasm; }
+            kinds[kinds.count - 1i64] = got;
+        } else {
+            if (dead == 0i64) { fail BadWasm; }
+        }
+        pass move(kinds);
+    }
+    if (op == 213u8 || op == 214u8) {
+        discard(relay read_u32(m.bytes, at));
+        if (kinds.count > height) {
+            if (op == 213u8) {
+                List<int64>:dropped = relay drop_to(@kinds, kinds.count - 1i64);
+                kinds = move(dropped);
+            }
+        } else {
+            if (dead == 0i64) { fail BadWasm; }
+        }
+        pass move(kinds);
+    }
+    if (op != 251u8) { fail BadWasm; }
+    int64:sub = relay read_u32(m.bytes, at);
+    if (sub == 28i64) {
+        List<int64>:v = relay pop_poly(m, @kinds, height, 127i64, dead);
+        kinds = move(v);
+        drop list_push(@kinds, 204i64);
+        pass move(kinds);
+    }
+    if (sub == 29i64 || sub == 30i64) {
+        List<int64>:v = relay pop_poly(m, @kinds, height, 108i64, dead);
+        kinds = move(v);
+        drop list_push(@kinds, 127i64);
+        pass move(kinds);
+    }
+    if (sub == 26i64) {
+        int64:srcnull = 0i64;
+        if (kinds.count > height) { srcnull = raw ref_nullable(kinds[kinds.count - 1i64]); }
+        List<int64>:v = relay pop_poly(m, @kinds, height, 111i64, dead);
+        kinds = move(v);
+        if (srcnull != 0i64) { drop list_push(@kinds, 110i64); }
+        else { drop list_push(@kinds, 202i64); }
+        pass move(kinds);
+    }
+    if (sub == 27i64) {
+        int64:srcnull = 0i64;
+        if (kinds.count > height) { srcnull = raw ref_nullable(kinds[kinds.count - 1i64]); }
+        List<int64>:v = relay pop_poly(m, @kinds, height, 110i64, dead);
+        kinds = move(v);
+        if (srcnull != 0i64) { drop list_push(@kinds, 111i64); }
+        else { drop list_push(@kinds, 201i64); }
+        pass move(kinds);
+    }
+    if (sub == 15i64) {
+        List<int64>:v = relay pop_poly(m, @kinds, height, 106i64, dead);
+        kinds = move(v);
+        drop list_push(@kinds, 127i64);
+        pass move(kinds);
+    }
+    if (sub >= 20i64 && sub <= 23i64) {
+        int64:heapty = relay read_s33(m.bytes, at);
+        if (kinds.count > height) {
+            int64:gotk = kinds[kinds.count - 1i64];
+            if (raw is_ref(gotk) == 0i64) { fail BadWasm; }
+            int64:gotheap = raw ref_heap(gotk);
+            int64:wantheap = heapty;
+            if (heapty == 0i64 - 16i64) { wantheap = 112i64; }
+            if (heapty == 0i64 - 17i64) { wantheap = 111i64; }
+            if (heapty == 0i64 - 18i64) { wantheap = 110i64; }
+            if (heapty == 0i64 - 19i64) { wantheap = 109i64; }
+            if (heapty == 0i64 - 20i64) { wantheap = 108i64; }
+            if (heapty == 0i64 - 21i64) { wantheap = 107i64; }
+            if (heapty == 0i64 - 22i64) { wantheap = 106i64; }
+            if (heapty == 0i64 - 15i64) { wantheap = 113i64; }
+            if (heapty == 0i64 - 14i64) { wantheap = 114i64; }
+            if (heapty == 0i64 - 13i64) { wantheap = 115i64; }
+            if (raw heap_sub(m, gotheap, raw top_heap(m, wantheap)) == 0i64 && gotheap != raw top_heap(m, wantheap)) { fail BadWasm; }
+            List<int64>:dropped = relay drop_to(@kinds, kinds.count - 1i64);
+            kinds = move(dropped);
+        } else {
+            if (dead == 0i64) { fail BadWasm; }
+        }
+        if (sub <= 21i64) { drop list_push(@kinds, 127i64); }
+        else {
+            int64:castnull = 0i64;
+            if (sub == 23i64) { castnull = 1i64; }
+            int64:castty = raw heap_val(heapty, castnull);
+            if (castty == 0i64) { fail BadWasm; }
+            drop list_push(@kinds, castty);
+        }
+        pass move(kinds);
+    }
+    if (sub == 24i64 || sub == 25i64) {
+        discard(relay byte_at(m.bytes, <-at));
+        (<-at) = (<-at) + 1i64;
+        discard(relay read_u32(m.bytes, at));
+        discard(relay read_s33(m.bytes, at));
+        discard(relay read_s33(m.bytes, at));
+        pass move(kinds);
+    }
+    int64:ty = 0i64;
+    if (sub <= 14i64 || (sub >= 16i64 && sub <= 19i64)) { ty = relay read_u32(m.bytes, at); }
+    if (ty >= m.type_kind.count && sub <= 19i64 && sub != 15i64) { fail BadWasm; }
+    int64:field = 0i64;
+    if ((sub >= 2i64 && sub <= 5i64) || sub == 8i64 || sub == 9i64 || sub == 10i64 || sub == 17i64 || sub == 18i64 || sub == 19i64) {
+        field = relay read_u32(m.bytes, at);
+    }
+    if (sub == 0i64 || sub == 1i64) {
+        if (m.type_kind[ty] != 1i64) { fail BadWasm; }
+        if (sub == 0i64) {
+            int64:n = m.field_n[ty];
+            while (n > 0i64) decreases n {
+                n = n - 1i64;
+                int64:want = m.field_ty[m.field_at[ty] + n];
+                if (want == 119i64 || want == 120i64) { want = 127i64; }
+                List<int64>:arg = relay pop_poly(m, @kinds, height, want, dead);
+                kinds = move(arg);
+            }
+        }
+        drop list_push(@kinds, 1099511627776i64 + ty);
+        pass move(kinds);
+    }
+    if (sub >= 2i64 && sub <= 4i64) {
+        int64:want = 1099511627776i64 + 549755813888i64 + ty;
+        List<int64>:v = relay pop_poly(m, @kinds, height, want, dead);
+        kinds = move(v);
+        int64:out = relay field_kind(m, ty, field);
+        if (out == 119i64 || out == 120i64) { out = 127i64; }
+        drop list_push(@kinds, out);
+        pass move(kinds);
+    }
+    if (sub == 5i64) {
+        int64:out = relay field_kind(m, ty, field);
+        if (m.field_mut[m.field_at[ty] + field] == 0i64) { fail BadWasm; }
+        if (out == 119i64 || out == 120i64) { out = 127i64; }
+        List<int64>:val = relay pop_poly(m, @kinds, height, out, dead);
+        kinds = move(val);
+        int64:want = 1099511627776i64 + 549755813888i64 + ty;
+        List<int64>:v = relay pop_poly(m, @kinds, height, want, dead);
+        kinds = move(v);
+        pass move(kinds);
+    }
+    if (sub == 6i64 || sub == 7i64 || sub == 9i64 || sub == 10i64) {
+        if (m.type_kind[ty] != 2i64) { fail BadWasm; }
+        List<int64>:n = relay pop_poly(m, @kinds, height, 127i64, dead);
+        kinds = move(n);
+        if (sub == 9i64 || sub == 10i64) {
+            List<int64>:off = relay pop_poly(m, @kinds, height, 127i64, dead);
+            kinds = move(off);
+        }
+        if (sub == 6i64) {
+            int64:want = m.field_ty[m.field_at[ty]];
+            if (want == 119i64 || want == 120i64) { want = 127i64; }
+            List<int64>:fill = relay pop_poly(m, @kinds, height, want, dead);
+            kinds = move(fill);
+        }
+        drop list_push(@kinds, 1099511627776i64 + ty);
+        pass move(kinds);
+    }
+    if (sub == 8i64) {
+        int64:n = field;
+        while (n > 0i64) decreases n {
+            n = n - 1i64;
+            int64:want = m.field_ty[m.field_at[ty]];
+            if (want == 119i64 || want == 120i64) { want = 127i64; }
+            List<int64>:arg = relay pop_poly(m, @kinds, height, want, dead);
+            kinds = move(arg);
+        }
+        drop list_push(@kinds, 1099511627776i64 + ty);
+        pass move(kinds);
+    }
+    if (sub == 11i64 || sub == 12i64 || sub == 13i64) {
+        List<int64>:idx = relay pop_poly(m, @kinds, height, 127i64, dead);
+        kinds = move(idx);
+        int64:want = 1099511627776i64 + 549755813888i64 + ty;
+        List<int64>:v = relay pop_poly(m, @kinds, height, want, dead);
+        kinds = move(v);
+        int64:out = m.field_ty[m.field_at[ty]];
+        if (out == 119i64 || out == 120i64) { out = 127i64; }
+        drop list_push(@kinds, out);
+        pass move(kinds);
+    }
+    if ((sub == 14i64 || sub == 16i64 || sub == 17i64 || sub == 18i64 || sub == 19i64) && m.field_mut[m.field_at[ty]] == 0i64) { fail BadWasm; }
+    if (sub == 17i64) {
+        int64:srcst = m.field_ty[m.field_at[field]];
+        int64:dstst = m.field_ty[m.field_at[ty]];
+        if (raw val_sub_one(m, raw storage_val(srcst), raw storage_val(dstst)) == 0i64) { fail BadWasm; }
+        if ((srcst == 119i64 || srcst == 120i64 || dstst == 119i64 || dstst == 120i64) && srcst != dstst) { fail BadWasm; }
+    }
+    if (sub == 18i64) {
+        int64:st = m.field_ty[m.field_at[ty]];
+        if (raw is_ref(st) != 0i64) { fail BadWasm; }
+    }
+    if (sub == 19i64 || sub == 10i64) {
+        if (field >= m.elem_ty.count) { fail BadWasm; }
+        if (raw val_sub_one(m, m.elem_ty[field], raw storage_val(m.field_ty[m.field_at[ty]])) == 0i64) { fail BadWasm; }
+    }
+    if (sub == 9i64) {
+        int64:st = raw storage_val(m.field_ty[m.field_at[ty]]);
+        if (raw is_ref(st) != 0i64) { fail BadWasm; }
+    }
+    if (sub == 14i64 || sub == 16i64) {
+        if (sub == 16i64) {
+            List<int64>:n = relay pop_poly(m, @kinds, height, 127i64, dead);
+            kinds = move(n);
+        }
+        int64:wantv = m.field_ty[m.field_at[ty]];
+        if (wantv == 119i64 || wantv == 120i64) { wantv = 127i64; }
+        List<int64>:val = relay pop_poly(m, @kinds, height, wantv, dead);
+        kinds = move(val);
+        List<int64>:idx = relay pop_poly(m, @kinds, height, 127i64, dead);
+        kinds = move(idx);
+        int64:want = 1099511627776i64 + 549755813888i64 + ty;
+        List<int64>:v = relay pop_poly(m, @kinds, height, want, dead);
+        kinds = move(v);
+        pass move(kinds);
+    }
+    if (sub == 17i64 || sub == 18i64 || sub == 19i64) {
+        List<int64>:n = relay pop_poly(m, @kinds, height, 127i64, dead);
+        kinds = move(n);
+        List<int64>:src = relay pop_poly(m, @kinds, height, 127i64, dead);
+        kinds = move(src);
+        if (sub == 17i64) {
+            int64:want2 = 1099511627776i64 + 549755813888i64 + field;
+            List<int64>:sref = relay pop_poly(m, @kinds, height, want2, dead);
+            kinds = move(sref);
+        }
+        List<int64>:dsti = relay pop_poly(m, @kinds, height, 127i64, dead);
+        kinds = move(dsti);
+        int64:want = 1099511627776i64 + 549755813888i64 + ty;
+        List<int64>:v = relay pop_poly(m, @kinds, height, want, dead);
+        kinds = move(v);
+        pass move(kinds);
+    }
+    fail BadWasm;
+};
+
+func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, int64:linked, int64:slot, List<Module>->:mods, List<List<uint8>>->:mems, List<List<int64>>->:gbank, List<List<int64>>->:tbanks, List<int64>->:link_slot, List<int64>->:link_fn, List<int64>->:link_base, List<int64>->:gown, List<int64>->:gidx, List<int64>->:gbase, List<int64>->:mem_owner, List<int64>->:tab_owner, List<int64>->:mem_cap, List<int64>->:drops, List<List<int64>>->:drop_banks, List<int64>->:produced, List<int64>->:produced_ty, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:heap, List<int64>->:hdata, List<List<int64>>->:tag_bank, List<int64>->:ex_flag, List<int64>->:ex_id, List<int64>->:ex_vals) {
+    if (depth > 200i64) { fail Exhaust; }
     int64:inst = slot;
     int64:ty = m.funcs[fi];
     FuncType:sig = m.types[ty];
@@ -2148,7 +3123,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
         int64:dfn = (<-link_fn)[(<-link_base)[slot] + fi];
         if (dst < 0i64) { pass 0i64; }
         Module->:em = @((<-mods)[dst]);
-        int64:imported = relay run_func(em, dfn, args, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, produced, produced_ty, vlo, vhi, tag_bank, ex_flag, ex_id, ex_vals);
+        int64:imported = relay run_func(em, dfn, args, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, produced, produced_ty, vlo, vhi, heap, hdata, tag_bank, ex_flag, ex_id, ex_vals);
         pass imported;
     }
     List<int64>:locals = raw list_init::<int64>(8i64);
@@ -2352,11 +3327,65 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 if (mid + n > src_n || dst + n > have) { fail Trap; }
                 int64:k = 0i64;
                 while (k < n) decreases n - k {
-                    int64:fn = m.elem_idx[m.elem_at[seg] + mid + k];
+                    int64:sloti = m.elem_at[seg] + mid + k;
+                    int64:fn = relay elem_value(m, gvals, heap, hdata, seg, mid + k, slot);
                     int64:entry = fn;
-                    if (linked != 0i64 && fn >= 0i64) { entry = ((slot + 1i64) * 1048576i64) + fn; }
+                    if (linked != 0i64 && (sloti >= m.elem_expr_len.count || m.elem_expr_len[sloti] == 0i64) && fn >= 0i64) {
+                        entry = ((slot + 1i64) * 1048576i64) + fn;
+                    }
                     discard(raw tab_put(linked, slot, tab, tbanks, tab_owner, dst + k, entry));
                     k = k + 1i64;
+                }
+                continue;
+            }
+
+            if (sub == 15i64 || sub == 16i64 || sub == 17i64) {
+                int64:tb = relay read_u32(m.bytes, @at);
+                if (tb >= m.table_lo.count) { fail BadWasm; }
+                if (sub == 16i64) {
+                    int64:tsz = m.table_lo[tb];
+                    if (m.table_lo.count == 1i64) { tsz = raw tab_len(linked, slot, tab, tbanks, tab_owner); }
+                    drop list_push(@vals, tsz);
+                    continue;
+                }
+                if (sub == 15i64) {
+                    if (vals.count < 2i64) { fail BadWasm; }
+                    int64:delta = vals[vals.count - 1i64];
+                    int64:initv = vals[vals.count - 2i64];
+                    List<int64>:dropped = relay drop_to(@vals, vals.count - 2i64);
+                    vals = move(dropped);
+                    int64:prev = m.table_lo[tb];
+                    if (m.table_lo.count == 1i64) { prev = raw tab_len(linked, slot, tab, tbanks, tab_owner); }
+                    int64:want = prev + delta;
+                    int64:ok = 1i64;
+                    if (delta < 0i64 || want < prev) { ok = 0i64; }
+                    if (m.table_has[tb] != 0i64 && want > m.table_hi[tb]) { ok = 0i64; }
+                    if (ok == 0i64) { drop list_push(@vals, 0i64 - 1i64); continue; }
+                    int64:g = 0i64;
+                    while (g < delta) decreases delta - g {
+                        if (linked == 0i64) { drop list_push(tab, initv); }
+                        else {
+                            int64:owner = (<-tab_owner)[slot];
+                            drop list_push(@((<-tbanks)[owner]), initv);
+                        }
+                        g = g + 1i64;
+                    }
+                    drop list_push(@vals, prev);
+                    continue;
+                }
+                if (vals.count < 3i64) { fail BadWasm; }
+                int64:n = vals[vals.count - 1i64];
+                int64:fill = vals[vals.count - 2i64];
+                int64:dst = vals[vals.count - 3i64];
+                List<int64>:dropped = relay drop_to(@vals, vals.count - 3i64);
+                vals = move(dropped);
+                int64:tsz = m.table_lo[tb];
+                if (m.table_lo.count == 1i64) { tsz = raw tab_len(linked, slot, tab, tbanks, tab_owner); }
+                if (n < 0i64 || dst < 0i64 || dst + n > tsz) { fail Trap; }
+                int64:g = 0i64;
+                while (g < n) decreases n - g {
+                    discard(raw tab_put(linked, slot, tab, tbanks, tab_owner, m.table_base[tb] + dst + g, fill));
+                    g = g + 1i64;
                 }
                 continue;
             }
@@ -2380,7 +3409,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             int64:callee = relay tail_prep(m, op, @at, linked, inst, tab, tbanks, tab_owner, @vals, @argv, @tail_rets);
             List<int64>:gotv = raw list_init::<int64>(tail_rets + 1i64);
             List<int64>:gott = raw list_init::<int64>(tail_rets + 1i64);
-            discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, tag_bank, ex_flag, ex_id, ex_vals));
+            discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, heap, hdata, tag_bank, ex_flag, ex_id, ex_vals));
             if ((<-ex_flag)[0i64] != 0i64) { pass 0i64; }
             int64:ri = 0i64;
             while (ri < gotv.count) decreases gotv.count - ri {
@@ -2613,7 +3642,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             vals = move(next_vals);
             List<int64>:gotv = raw list_init::<int64>(cs.rets + 1i64);
             List<int64>:gott = raw list_init::<int64>(cs.rets + 1i64);
-            discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, tag_bank, ex_flag, ex_id, ex_vals));
+            discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, heap, hdata, tag_bank, ex_flag, ex_id, ex_vals));
             int64:caught = relay call_caught(m, linked, inst, tag_bank, @vals, @lkind, @lpc, @lheight, @larity, @lparams, @lcatch, @ldel, @lend, @ltag, @lpay, @lpayn, @catch_pay, ex_flag, ex_id, ex_vals);
             if (caught == 0i64 - 2i64) { pass 0i64; }
             if (caught >= 0i64) {
@@ -3129,7 +4158,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
         }
         if (op == 208u8 || op == 209u8 || op == 210u8 || op == 37u8 || op == 38u8 || op == 28u8) {
             if (op == 208u8) {
-                discard(relay read_u32(m.bytes, @at));
+                discard(relay read_s33(m.bytes, @at));
                 drop list_push(@vals, 0i64 - 1i64);
             }
             if (op == 209u8) {
@@ -3143,7 +4172,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             }
             if (op == 210u8) {
                 int64:rfi = relay read_u32(m.bytes, @at);
-                drop list_push(@vals, rfi);
+                drop list_push(@vals, raw func_ref(rfi));
             }
             if (op == 37u8 || op == 38u8) {
                 int64:tb = relay read_u32(m.bytes, @at);
@@ -3154,14 +4183,18 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                     int64:ix = vals[vals.count - 2i64];
                     List<int64>: dropped = relay drop_to(@vals, vals.count - 2i64);
                     vals = move(dropped);
-                    if (ix < 0i64 || ix >= m.table_lo[tb]) { fail Trap; }
+                    int64:tsz = m.table_lo[tb];
+                    if (m.table_lo.count == 1i64) { tsz = raw tab_len(linked, slot, tab, tbanks, tab_owner); }
+                    if (ix < 0i64 || ix >= tsz) { fail Trap; }
                     discard(raw tab_put(linked, slot, tab, tbanks, tab_owner, m.table_base[tb] + ix, refv));
                 } else {
                     if (vals.count < 1i64) { fail BadWasm; }
                     int64:ix = vals[vals.count - 1i64];
                     List<int64>: dropped = relay drop_to(@vals, vals.count - 1i64);
                     vals = move(dropped);
-                    if (ix < 0i64 || ix >= m.table_lo[tb]) { fail Trap; }
+                    int64:tsz = m.table_lo[tb];
+                    if (m.table_lo.count == 1i64) { tsz = raw tab_len(linked, slot, tab, tbanks, tab_owner); }
+                    if (ix < 0i64 || ix >= tsz) { fail Trap; }
                     drop list_push(@vals, raw tab_get(linked, slot, tab, tbanks, tab_owner, m.table_base[tb] + ix));
                 }
             }
@@ -3189,11 +4222,11 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             List<int64>:gott = raw list_init::<int64>(rets + 1i64);
             if (linked != 0i64 && owner > 0i64) {
                 Module->:em = @((<-mods)[dst]);
-                discard(relay run_func(em, callee, @argv, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, tag_bank, ex_flag, ex_id, ex_vals));
+                discard(relay run_func(em, callee, @argv, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, heap, hdata, tag_bank, ex_flag, ex_id, ex_vals));
             } else {
-                if (owner == 0i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, tag_bank, ex_flag, ex_id, ex_vals)); }
-                if (owner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, tag_bank, ex_flag, ex_id, ex_vals)); }
-                if (owner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (owner == 0i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, heap, hdata, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (owner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, heap, hdata, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (owner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi, heap, hdata, tag_bank, ex_flag, ex_id, ex_vals)); }
             }
             int64:caught = relay call_caught(m, linked, inst, tag_bank, @vals, @lkind, @lpc, @lheight, @larity, @lparams, @lcatch, @ldel, @lend, @ltag, @lpay, @lpayn, @catch_pay, ex_flag, ex_id, ex_vals);
             if (caught == 0i64 - 2i64) { pass 0i64; }
@@ -3206,6 +4239,113 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 drop list_push(@vals, gotv[ri]);
                 ri = ri + 1i64;
             }
+            continue;
+        }
+        if (op == 213u8 || op == 214u8 || op == 251u8) {
+            if (m.post == 0i64) { fail BadWasm; }
+            int64:takeb = 0i64 - 1i64;
+            int64:depthb = 0i64;
+            if (op == 213u8 || op == 214u8) {
+                takeb = 0i64;
+                depthb = relay read_u32(m.bytes, @at);
+                if (vals.count < 1i64) { fail BadWasm; }
+                int64:refb = vals[vals.count - 1i64];
+                if (op == 213u8 && refb < 0i64) { takeb = 1i64; }
+                if (op == 214u8 && refb >= 0i64) { takeb = 1i64; }
+                if (op == 213u8 && takeb == 1i64) {
+                    List<int64>:droppedb = relay drop_to(@vals, vals.count - 1i64);
+                    vals = move(droppedb);
+                }
+                if (op == 214u8 && takeb == 0i64) {
+                    List<int64>:droppedb = relay drop_to(@vals, vals.count - 1i64);
+                    vals = move(droppedb);
+                }
+            } else {
+                int64:subb = relay read_u32(m.bytes, @at);
+                if (subb == 24i64 || subb == 25i64) {
+                    takeb = 0i64;
+                    uint8:flagsb = relay byte_at(m.bytes, at);
+                    at = at + 1i64;
+                    depthb = relay read_u32(m.bytes, @at);
+                    discard(relay read_s33(m.bytes, @at));
+                    int64:heapb = relay read_s33(m.bytes, @at);
+                    if (vals.count < 1i64) { fail BadWasm; }
+                    int64:nullb = 0i64;
+                    if (((flagsb => int64) & 2i64) != 0i64) { nullb = 1i64; }
+                    int64:okb = raw cast_ok(m, heap, vals[vals.count - 1i64], heapb, nullb);
+                    if (subb == 24i64 && okb != 0i64) { takeb = 1i64; }
+                    if (subb == 25i64 && okb == 0i64) { takeb = 1i64; }
+                } else {
+                    at = at - 1i64;
+                }
+            }
+            if (takeb >= 0i64) {
+                if (takeb == 1i64) {
+                    if (depthb >= lkind.count) { fail BadWasm; }
+                    int64:idx = lkind.count - 1i64 - depthb;
+                    int64:arity = larity[idx];
+                    if (lkind[idx] == 3i64) { arity = lparams[idx]; }
+                    List<int64>:keptv = raw list_init::<int64>(arity + 1i64);
+                    int64:ki = 0i64;
+                    while (ki < arity) decreases arity - ki {
+                        drop list_push(@keptv, vals[vals.count - arity + ki]);
+                        ki = ki + 1i64;
+                    }
+                    List<int64>:next_vals = relay drop_to(@vals, lheight[idx]);
+                    vals = move(next_vals);
+                    ki = 0i64;
+                    while (ki < arity) decreases arity - ki {
+                        drop list_push(@vals, keptv[ki]);
+                        ki = ki + 1i64;
+                    }
+                    at = lpc[idx];
+                    if (lkind[idx] == 3i64) {
+                        List<int64>:next_lkind = relay drop_to(@lkind, idx + 1i64);
+                        lkind = move(next_lkind);
+                        List<int64>:next_lpc = relay drop_to(@lpc, idx + 1i64);
+                        lpc = move(next_lpc);
+                        List<int64>:next_lheight = relay drop_to(@lheight, idx + 1i64);
+                        lheight = move(next_lheight);
+                        List<int64>:next_larity = relay drop_to(@larity, idx + 1i64);
+                        larity = move(next_larity);
+                        List<int64>:next_lparams = relay drop_to(@lparams, idx + 1i64);
+                        lparams = move(next_lparams);
+                        relay drop_eh(@lcatch, @ldel, @lend, @ltag, @lpay, @lpayn, lparams.count);
+                    } else {
+                        List<int64>:next_lkind = relay drop_to(@lkind, idx);
+                        lkind = move(next_lkind);
+                        List<int64>:next_lpc = relay drop_to(@lpc, idx);
+                        lpc = move(next_lpc);
+                        List<int64>:next_lheight = relay drop_to(@lheight, idx);
+                        lheight = move(next_lheight);
+                        List<int64>:next_larity = relay drop_to(@larity, idx);
+                        larity = move(next_larity);
+                        List<int64>:next_lparams = relay drop_to(@lparams, idx);
+                        lparams = move(next_lparams);
+                        relay drop_eh(@lcatch, @ldel, @lend, @ltag, @lpay, @lpayn, lparams.count);
+                    }
+                    if (lkind.count == 0i64) {
+                        List<int64>:clearedp = relay drop_to(produced, 0i64);
+                        (<-produced) = move(clearedp);
+                        List<int64>:clearedt = relay drop_to(produced_ty, 0i64);
+                        (<-produced_ty) = move(clearedt);
+                        ki = 0i64;
+                        while (ki < sig.rets) decreases sig.rets - ki {
+                            drop list_push(produced, keptv[ki]);
+                            drop list_push(produced_ty, m.ret_ty[m.ret_at[ty] + ki]);
+                            ki = ki + 1i64;
+                        }
+                        if (sig.rets > 0i64) { pass keptv[0i64]; }
+                        pass 0i64;
+                    }
+                }
+                continue;
+            }
+        }
+        if (op == 251u8 || op == 211u8 || op == 212u8 || op == 213u8 || op == 214u8) {
+            if (m.post == 0i64) { fail BadWasm; }
+            List<int64>:gc_vals = relay gc_step(m, @at, op, move(vals), heap, hdata, mem, drops, gvals, vlo, vhi);
+            vals = move(gc_vals);
             continue;
         }
         if (op == 253u8) {
@@ -3353,9 +4493,9 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
     fail BadWasm;
 };
 
-func:pop_poly = List<int64>(List<int64>->:kinds, int64:height, int64:want, int64:dead) {
+func:pop_poly = List<int64>(Module->:m, List<int64>->:kinds, int64:height, int64:want, int64:dead) {
     if (kinds.count > height) {
-        if ((<-kinds)[kinds.count - 1i64] != want) { fail BadWasm; }
+        if (raw ref_fits(m, (<-kinds)[kinds.count - 1i64], want) == 0i64) { fail BadWasm; }
         pass relay drop_to(kinds, kinds.count - 1i64);
     }
     if (dead == 0i64) { fail BadWasm; }
@@ -3385,9 +4525,9 @@ func:simd_check = List<int64>(Module->:m, int64->:at, move List<int64>:kinds, in
             if (lane_pick > 31u8) { fail BadWasm; }
             k = k + 1i64;
         }
-        List<int64>:b = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:b = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(b);
-        List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:a = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(a);
         drop list_push(@kinds, 123i64);
         pass move(kinds);
@@ -3403,10 +4543,10 @@ func:simd_check = List<int64>(Module->:m, int64->:at, move List<int64>:kinds, in
         }
         if (align > relay simd_align(sub)) { fail BadWasm; }
         if (shape == 15i64 || shape == 16i64 || shape == 17i64) {
-            List<int64>:v = relay pop_poly(@kinds, height, 123i64, dead);
+            List<int64>:v = relay pop_poly(m, @kinds, height, 123i64, dead);
             kinds = move(v);
         }
-        List<int64>:addr = relay pop_poly(@kinds, height, 127i64, dead);
+        List<int64>:addr = relay pop_poly(m, @kinds, height, 127i64, dead);
         kinds = move(addr);
         if (shape != 15i64 && shape != 17i64) { drop list_push(@kinds, 123i64); }
         pass move(kinds);
@@ -3418,15 +4558,15 @@ func:simd_check = List<int64>(Module->:m, int64->:at, move List<int64>:kinds, in
     }
     if (shape == 12i64) {
         int64:scalar = relay simd_scalar(sub);
-        List<int64>:s = relay pop_poly(@kinds, height, scalar, dead);
+        List<int64>:s = relay pop_poly(m, @kinds, height, scalar, dead);
         kinds = move(s);
-        List<int64>:v = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:v = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(v);
         drop list_push(@kinds, 123i64);
         pass move(kinds);
     }
     if (shape == 8i64 || shape == 9i64 || shape == 10i64 || shape == 11i64) {
-        List<int64>:v = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:v = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(v);
         int64:outk = 127i64;
         if (shape == 10i64) { outk = 126i64; }
@@ -3436,27 +4576,27 @@ func:simd_check = List<int64>(Module->:m, int64->:at, move List<int64>:kinds, in
         pass move(kinds);
     }
     if (shape == 2i64) {
-        List<int64>:c = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:c = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(c);
-        List<int64>:b = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:b = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(b);
-        List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:a = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(a);
         drop list_push(@kinds, 123i64);
         pass move(kinds);
     }
     if (shape == 1i64 || shape == 19i64) {
-        List<int64>:b = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:b = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(b);
-        List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:a = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(a);
         drop list_push(@kinds, 123i64);
         pass move(kinds);
     }
     if (shape == 20i64) {
-        List<int64>:s = relay pop_poly(@kinds, height, 127i64, dead);
+        List<int64>:s = relay pop_poly(m, @kinds, height, 127i64, dead);
         kinds = move(s);
-        List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+        List<int64>:a = relay pop_poly(m, @kinds, height, 123i64, dead);
         kinds = move(a);
         drop list_push(@kinds, 123i64);
         pass move(kinds);
@@ -3466,12 +4606,12 @@ func:simd_check = List<int64>(Module->:m, int64->:at, move List<int64>:kinds, in
         if (shape == 5i64) { want = 126i64; }
         if (shape == 6i64) { want = 125i64; }
         if (shape == 7i64) { want = 124i64; }
-        List<int64>:s = relay pop_poly(@kinds, height, want, dead);
+        List<int64>:s = relay pop_poly(m, @kinds, height, want, dead);
         kinds = move(s);
         drop list_push(@kinds, 123i64);
         pass move(kinds);
     }
-    List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+    List<int64>:a = relay pop_poly(m, @kinds, height, 123i64, dead);
     kinds = move(a);
     if (shape == 3i64) { drop list_push(@kinds, 127i64); }
     else { drop list_push(@kinds, 123i64); }
@@ -3493,6 +4633,34 @@ func:parse_v128 = int64(string:text, int64->:at, List<int64>->:vlo, List<int64>-
     drop list_push(vlo, lo);
     drop list_push(vhi, hi);
     pass vlo.count - 1i64;
+};
+
+func:heap_val = int64(int64:heap, int64:nullable) never fails {
+    if (nullable != 0i64 || heap == 0i64 - 15i64 || heap == 0i64 - 14i64 || heap == 0i64 - 13i64) {
+        if (heap == 0i64 - 16i64) { pass 112i64; }
+        if (heap == 0i64 - 17i64) { pass 111i64; }
+        if (heap == 0i64 - 18i64) { pass 110i64; }
+        if (heap == 0i64 - 19i64) { pass 109i64; }
+        if (heap == 0i64 - 20i64) { pass 108i64; }
+        if (heap == 0i64 - 21i64) { pass 107i64; }
+        if (heap == 0i64 - 22i64) { pass 106i64; }
+        if (heap == 0i64 - 15i64) { pass 113i64; }
+        if (heap == 0i64 - 14i64) { pass 114i64; }
+        if (heap == 0i64 - 13i64) { pass 115i64; }
+    }
+    if (heap == 0i64 - 16i64) { pass 200i64; }
+    if (heap == 0i64 - 17i64) { pass 201i64; }
+    if (heap == 0i64 - 18i64) { pass 202i64; }
+    if (heap == 0i64 - 19i64) { pass 203i64; }
+    if (heap == 0i64 - 20i64) { pass 204i64; }
+    if (heap == 0i64 - 21i64) { pass 205i64; }
+    if (heap == 0i64 - 22i64) { pass 206i64; }
+    if (heap >= 0i64) {
+        int64:packed = 1099511627776i64 + heap;
+        if (nullable != 0i64) { packed = packed + 549755813888i64; }
+        pass packed;
+    }
+    pass 0i64;
 };
 
 func:check_poly = NIL(Module->:m, int64:fi) {
@@ -3523,6 +4691,66 @@ func:check_poly = NIL(Module->:m, int64:fi) {
         int64:top = ckind.count - 1i64;
         int64:dead = cdead[top];
         int64:height = cheight[top];
+        if (op == 251u8) {
+            int64:saved = at;
+            int64:subp = relay read_u32(m.bytes, @at);
+            if (subp == 24i64 || subp == 25i64) {
+                if (m.post == 0i64) { fail BadWasm; }
+                uint8:flagsp = relay byte_at(m.bytes, at);
+                at = at + 1i64;
+                if (((flagsp => int64) & 252i64) != 0i64) { fail BadWasm; }
+                int64:labelp = relay read_u32(m.bytes, @at);
+                if (labelp >= ckind.count) { fail BadWasm; }
+                int64:h1 = relay read_s33(m.bytes, @at);
+                int64:h2 = relay read_s33(m.bytes, @at);
+                int64:rt1 = raw heap_val(h1, (flagsp => int64) & 1i64);
+                int64:rt2 = raw heap_val(h2, ((flagsp => int64) & 2i64) / 2i64);
+                if (rt1 == 0i64 || rt2 == 0i64) { fail BadWasm; }
+                if (raw ref_fits(m, rt2, rt1) == 0i64) { fail BadWasm; }
+                List<int64>:gotp = relay pop_poly(m, @kinds, height, rt1, dead);
+                kinds = move(gotp);
+                int64:lab = ckind.count - 1i64 - labelp;
+                int64:needp = carity[lab];
+                if (ckind[lab] == 3i64) { needp = cparams[lab]; }
+                if (needp < 1i64 && dead == 0i64) { fail BadWasm; }
+                int64:branchty = rt2;
+                int64:fallty = rt1;
+                if (subp == 25i64) {
+                    branchty = rt1;
+                    if (((flagsp => int64) & 2i64) != 0i64) { branchty = raw heap_val(h1, 0i64); }
+                    fallty = rt2;
+                } else {
+                    if (((flagsp => int64) & 2i64) != 0i64) { fallty = raw heap_val(h1, 0i64); }
+                }
+                if (dead == 0i64 && needp >= 1i64) {
+                    int64:wantlast = relay label_ty(m, cform[lab], cartype[lab], needp - 1i64);
+                    if (ckind[lab] == 3i64) { wantlast = m.param_ty[m.type_at[cartype[lab]] + needp - 1i64]; }
+                    if (raw ref_fits(m, branchty, wantlast) == 0i64 && branchty != wantlast) { fail BadWasm; }
+                    int64:bi = needp - 1i64;
+                    while (bi > 0i64) decreases bi {
+                        bi = bi - 1i64;
+                        int64:wantb = relay label_ty(m, cform[lab], cartype[lab], bi);
+                        if (ckind[lab] == 3i64) { wantb = m.param_ty[m.type_at[cartype[lab]] + bi]; }
+                        int64:slot = kinds.count - (needp - 1i64) + bi;
+                        if (slot >= height && slot < kinds.count) {
+                            if (raw ref_fits(m, kinds[slot], wantb) == 0i64 && kinds[slot] != wantb) { fail BadWasm; }
+                            kinds[slot] = wantb;
+                        } else {
+                            fail BadWasm;
+                        }
+                    }
+                }
+                drop list_push(@kinds, fallty);
+                continue;
+            }
+            at = saved;
+        }
+        if (op == 251u8 || op == 211u8 || op == 212u8 || op == 213u8 || op == 214u8) {
+            if (m.post == 0i64) { fail BadWasm; }
+            List<int64>:gc_kinds = relay gc_check(m, @at, op, move(kinds), height, dead);
+            kinds = move(gc_kinds);
+            continue;
+        }
         if (op == 253u8) {
             if (m.post == 0i64) { fail BadWasm; }
             List<int64>:simd_kinds = relay simd_check(m, @at, move(kinds), height, dead);
@@ -3533,7 +4761,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
             int64:want = 127i64;
             int64:yieldk = 127i64;
             if (op >= 194u8) { want = 126i64; yieldk = 126i64; }
-            List<int64>:uv = relay pop_poly(@kinds, height, want, dead);
+            List<int64>:uv = relay pop_poly(m, @kinds, height, want, dead);
             kinds = move(uv);
             drop list_push(@kinds, yieldk);
             continue;
@@ -3545,7 +4773,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                 int64:yieldk = 127i64;
                 if (sub == 2i64 || sub == 3i64 || sub == 6i64 || sub == 7i64) { want = 124i64; }
                 if (sub >= 4i64) { yieldk = 126i64; }
-                List<int64>:uv = relay pop_poly(@kinds, height, want, dead);
+                List<int64>:uv = relay pop_poly(m, @kinds, height, want, dead);
                 kinds = move(uv);
                 drop list_push(@kinds, yieldk);
                 continue;
@@ -3555,11 +4783,11 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                 int64:seg = relay read_u32(m.bytes, @at);
                 int64:memidx = relay read_u32(m.bytes, @at);
                 if (seg >= m.data_n.count || memidx != 0i64) { fail BadWasm; }
-                List<int64>:a1 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:a1 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(a1);
-                List<int64>:a2 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:a2 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(a2);
-                List<int64>:a3 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:a3 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(a3);
                 continue;
             }
@@ -3574,11 +4802,11 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                 int64:seg = relay read_u32(m.bytes, @at);
                 int64:tabidx = relay read_u32(m.bytes, @at);
                 if (seg >= m.elem_n.count || tabidx != 0i64) { fail BadWasm; }
-                List<int64>:t1 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:t1 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(t1);
-                List<int64>:t2 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:t2 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(t2);
-                List<int64>:t3 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:t3 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(t3);
                 continue;
             }
@@ -3592,11 +4820,11 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                 int64:tabidx = relay read_u32(m.bytes, @at);
                 int64:tabidx2 = relay read_u32(m.bytes, @at);
                 if (tabidx != 0i64 || tabidx2 != 0i64) { fail BadWasm; }
-                List<int64>:t1 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:t1 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(t1);
-                List<int64>:t2 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:t2 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(t2);
-                List<int64>:t3 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:t3 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(t3);
                 continue;
             }
@@ -3608,12 +4836,40 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                     int64:memidx2 = relay read_u32(m.bytes, @at);
                     if (memidx2 != 0i64) { fail BadWasm; }
                 }
-                List<int64>:a1 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:a1 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(a1);
-                List<int64>:a2 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:a2 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(a2);
-                List<int64>:a3 = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:a3 = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(a3);
+                continue;
+            }
+
+            if (sub == 16i64) {
+                int64:tb = relay read_u32(m.bytes, @at);
+                if (tb >= m.table_lo.count) { fail BadWasm; }
+                if (dead == 0i64) { drop list_push(@kinds, 127i64); }
+                continue;
+            }
+            if (sub == 15i64) {
+                int64:tb = relay read_u32(m.bytes, @at);
+                if (tb >= m.table_lo.count) { fail BadWasm; }
+                List<int64>:n = relay pop_poly(m, @kinds, height, 127i64, dead);
+                kinds = move(n);
+                List<int64>:initv = relay pop_poly(m, @kinds, height, m.table_elem[tb], dead);
+                kinds = move(initv);
+                if (dead == 0i64) { drop list_push(@kinds, 127i64); }
+                continue;
+            }
+            if (sub == 17i64) {
+                int64:tb = relay read_u32(m.bytes, @at);
+                if (tb >= m.table_lo.count) { fail BadWasm; }
+                List<int64>:n = relay pop_poly(m, @kinds, height, 127i64, dead);
+                kinds = move(n);
+                List<int64>:fill = relay pop_poly(m, @kinds, height, m.table_elem[tb], dead);
+                kinds = move(fill);
+                List<int64>:dst = relay pop_poly(m, @kinds, height, 127i64, dead);
+                kinds = move(dst);
                 continue;
             }
             fail BadWasm;
@@ -3633,13 +4889,13 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                     int64:bform = 0i64;
                     relay read_block(m, @at, @bparams, @arity, @bty, @bform);
                     if (op == 4u8) {
-                        List<int64>:cond = relay pop_poly(@kinds, height, 127i64, dead);
+                        List<int64>:cond = relay pop_poly(m, @kinds, height, 127i64, dead);
                         kinds = move(cond);
                     }
                     if (dead == 0i64) {
                         int64:bp = 0i64;
                         while (bp < bparams) decreases bparams - bp {
-                            if (kinds.count < bparams || kinds[kinds.count - bparams + bp] != m.param_ty[m.type_at[bty] + bp]) { fail BadWasm; }
+                            if (kinds.count < bparams || (raw ref_fits(m, kinds[kinds.count - bparams + bp], m.param_ty[m.type_at[bty] + bp]) == 0i64 && kinds[kinds.count - bparams + bp] != m.param_ty[m.type_at[bty] + bp])) { fail BadWasm; }
                             bp = bp + 1i64;
                         }
                     }
@@ -3662,7 +4918,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                         if (dead == 0i64) {
                             int64:ri = 0i64;
                             while (ri < carity[top]) decreases carity[top] - ri {
-                                if (kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
+                                if (raw ref_fits(m, kinds[height + ri], relay label_ty(m, cform[top], cartype[top], ri)) == 0i64 && kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
                                 ri = ri + 1i64;
                             }
                         }
@@ -3697,7 +4953,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                             int64:ri = 0i64;
                             while (ri < carity[top]) decreases carity[top] - ri {
                                 if (kinds.count > height + ri) {
-                                    if (kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
+                                    if (raw ref_fits(m, kinds[height + ri], relay label_ty(m, cform[top], cartype[top], ri)) == 0i64 && kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
                                 } else {
                                     if (dead == 0i64) { fail BadWasm; }
                                 }
@@ -3733,7 +4989,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                 int64:depth = relay read_u32(m.bytes, @at);
                                 if (depth >= ckind.count) { fail BadWasm; }
                                 if (op == 13u8) {
-                                    List<int64>:cond = relay pop_poly(@kinds, height, 127i64, dead);
+                                    List<int64>:cond = relay pop_poly(m, @kinds, height, 127i64, dead);
                                     kinds = move(cond);
                                 }
                                 int64:label = ckind.count - 1i64 - depth;
@@ -3745,12 +5001,12 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                     int64:wantb = relay label_ty(m, cform[label], cartype[label], bi);
                                     if (ckind[label] == 3i64) { wantb = m.param_ty[m.type_at[cartype[label]] + bi]; }
                                     if (op == 12u8) {
-                                        List<int64>:bv = relay pop_poly(@kinds, height, wantb, dead);
+                                        List<int64>:bv = relay pop_poly(m, @kinds, height, wantb, dead);
                                         kinds = move(bv);
                                     } else {
                                         int64:slot = kinds.count - needb + bi;
                                         if (slot >= height && slot < kinds.count) {
-                                            if (kinds[slot] != wantb) { fail BadWasm; }
+                                            if (raw ref_fits(m, kinds[slot], wantb) == 0i64 && kinds[slot] != wantb) { fail BadWasm; }
                                         } else {
                                             if (dead == 0i64) { fail BadWasm; }
                                         }
@@ -3772,7 +5028,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                 }
                             } else {
                                 if (op == 14u8) {
-                                    List<int64>:condb = relay pop_poly(@kinds, height, 127i64, dead);
+                                    List<int64>:condb = relay pop_poly(m, @kinds, height, 127i64, dead);
                                     kinds = move(condb);
                                     int64:nlab = relay read_u32(m.bytes, @at);
                                     int64:seen = 0i64;
@@ -3798,7 +5054,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                             wantb = wantone;
                                             int64:slot = kinds.count - arityb + bi;
                                             if (slot >= height && slot < kinds.count) {
-                                                if (kinds[slot] != wantone) { fail BadWasm; }
+                                                if (raw ref_fits(m, kinds[slot], wantone) == 0i64 && kinds[slot] != wantone) { fail BadWasm; }
                                             } else {
                                                 if (dead == 0i64) { fail BadWasm; }
                                             }
@@ -3814,7 +5070,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                         int64:ri = sig.rets;
                                         while (ri > 0i64) decreases ri {
                                             ri = ri - 1i64;
-                                            List<int64>:rv = relay pop_poly(@kinds, height, m.ret_ty[m.ret_at[ty] + ri], dead);
+                                            List<int64>:rv = relay pop_poly(m, @kinds, height, m.ret_ty[m.ret_at[ty] + ri], dead);
                                             kinds = move(rv);
                                         }
                                         cdead[top] = 1i64;
@@ -3834,9 +5090,9 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                 at = at + 1i64;
                                                 int64:tbi = reserved => int64;
                                                 if (tbi >= m.table_lo.count || tidx >= m.types.count) { fail BadWasm; }
-            if (m.table_elem[tbi] != 112i64) { fail BadWasm; }
+            if (raw func_table(m, m.table_elem[tbi]) == 0i64) { fail BadWasm; }
                                                 callee_ty = tidx;
-                                                List<int64>:slot = relay pop_poly(@kinds, height, 127i64, dead);
+                                                List<int64>:slot = relay pop_poly(m, @kinds, height, 127i64, dead);
                                                 kinds = move(slot);
                                             }
                                             FuncType:cs = m.types[callee_ty];
@@ -3844,7 +5100,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                             int64:p = cs.params;
                                             while (p > 0i64) decreases p {
                                                 p = p - 1i64;
-                                                List<int64>:arg = relay pop_poly(@kinds, height, m.param_ty[base + p], dead);
+                                                List<int64>:arg = relay pop_poly(m, @kinds, height, m.param_ty[base + p], dead);
                                                 kinds = move(arg);
                                             }
                                             int64:ri = 0i64;
@@ -3862,7 +5118,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                 }
                                             } else {
                                                 if (op == 27u8) {
-                                                    List<int64>:cnd = relay pop_poly(@kinds, height, 127i64, dead);
+                                                    List<int64>:cnd = relay pop_poly(m, @kinds, height, 127i64, dead);
                                                     kinds = move(cnd);
                                                     int64:right_ty = 0i64 - 1i64;
                                                     int64:left_ty = 0i64 - 1i64;
@@ -3880,7 +5136,12 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                     } else {
                                                         if (dead == 0i64) { fail BadWasm; }
                                                     }
-                                                    if (left_ty >= 0i64 && right_ty >= 0i64 && left_ty != right_ty) { fail BadWasm; }
+                                                    if (left_ty >= 0i64 && right_ty >= 0i64 && left_ty != right_ty) {
+                                                        if (raw ref_fits(m, left_ty, right_ty) != 0i64) { left_ty = right_ty; }
+                                                        else {
+                                                            if (raw ref_fits(m, right_ty, left_ty) == 0i64) { fail BadWasm; }
+                                                        }
+                                                    }
                                                     int64:lane_picked = left_ty;
                                                     if (lane_picked < 0i64) { lane_picked = right_ty; }
                                                     if (lane_picked >= 0i64 && relay is_ref(lane_picked) != 0i64) { fail BadWasm; }
@@ -3893,7 +5154,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                         int64:want = m.local_ty[m.local_at[defined] + idx];
                                                         if (op == 32u8) { drop list_push(@kinds, want); }
                                                         if (op == 33u8) {
-                                                            List<int64>:sv = relay pop_poly(@kinds, height, want, dead);
+                                                            List<int64>:sv = relay pop_poly(m, @kinds, height, want, dead);
                                                             kinds = move(sv);
                                                         }
                                                         if (op == 34u8) {
@@ -3911,7 +5172,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                             if (op == 35u8) { drop list_push(@kinds, m.global_ty[gi]); }
                                                             else {
                                                                 if (m.global_mut[gi] == 0i64) { fail BadWasm; }
-                                                                List<int64>:gv = relay pop_poly(@kinds, height, m.global_ty[gi], dead);
+                                                                List<int64>:gv = relay pop_poly(m, @kinds, height, m.global_ty[gi], dead);
                                                                 kinds = move(gv);
                                                             }
                                                         } else {
@@ -3922,7 +5183,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                                     at = at + 1i64;
                                                                     if (reserved != 0u8) { fail BadWasm; }
                                                                     if (op == 64u8) {
-                                                                        List<int64>:gv = relay pop_poly(@kinds, height, 127i64, dead);
+                                                                        List<int64>:gv = relay pop_poly(m, @kinds, height, 127i64, dead);
                                                                         kinds = move(gv);
                                                                     }
                                                                     drop list_push(@kinds, 127i64);
@@ -3940,12 +5201,12 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                                         if (op == 55u8 || op >= 60u8) { want = 126i64; }
                                                                         if (op == 56u8) { want = 125i64; }
                                                                         if (op == 57u8) { want = 124i64; }
-                                                                        List<int64>:val = relay pop_poly(@kinds, height, want, dead);
+                                                                        List<int64>:val = relay pop_poly(m, @kinds, height, want, dead);
                                                                         kinds = move(val);
-                                                                        List<int64>:addr = relay pop_poly(@kinds, height, 127i64, dead);
+                                                                        List<int64>:addr = relay pop_poly(m, @kinds, height, 127i64, dead);
                                                                         kinds = move(addr);
                                                                     } else {
-                                                                        List<int64>:addr = relay pop_poly(@kinds, height, 127i64, dead);
+                                                                        List<int64>:addr = relay pop_poly(m, @kinds, height, 127i64, dead);
                                                                         kinds = move(addr);
                                                                         int64:outk = 127i64;
                                                                         if (op == 41u8 || op >= 48u8) { outk = 126i64; }
@@ -3984,23 +5245,23 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                                                 if (op == 69u8 || op == 80u8) {
                                                                                     int64:want = 127i64;
                                                                                     if (op == 80u8) { want = 126i64; }
-                                                                                    List<int64>:zv = relay pop_poly(@kinds, height, want, dead);
+                                                                                    List<int64>:zv = relay pop_poly(m, @kinds, height, want, dead);
                                                                                     kinds = move(zv);
                                                                                     drop list_push(@kinds, 127i64);
                                                                                 } else {
                                                                                     if ((op >= 70u8 && op <= 79u8) || (op >= 81u8 && op <= 90u8)) {
                                                                                         int64:want = 127i64;
                                                                                         if (op >= 81u8) { want = 126i64; }
-                                                                                        List<int64>:b = relay pop_poly(@kinds, height, want, dead);
+                                                                                        List<int64>:b = relay pop_poly(m, @kinds, height, want, dead);
                                                                                         kinds = move(b);
-                                                                                        List<int64>:a = relay pop_poly(@kinds, height, want, dead);
+                                                                                        List<int64>:a = relay pop_poly(m, @kinds, height, want, dead);
                                                                                         kinds = move(a);
                                                                                         drop list_push(@kinds, 127i64);
                                                                                     } else {
                                                                                         if ((op >= 103u8 && op <= 105u8) || (op >= 121u8 && op <= 123u8)) {
                                                                                             int64:want = 127i64;
                                                                                             if (op >= 121u8) { want = 126i64; }
-                                                                                            List<int64>:u = relay pop_poly(@kinds, height, want, dead);
+                                                                                            List<int64>:u = relay pop_poly(m, @kinds, height, want, dead);
                                                                                             kinds = move(u);
                                                                                             drop list_push(@kinds, want);
                                                                                         } else {
@@ -4008,44 +5269,44 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                                                                 int64:want = 127i64;
                                                                                                 int64:outk = 127i64;
                                                                                                 if (op >= 124u8) { want = 126i64; outk = 126i64; }
-                                                                                                List<int64>:b = relay pop_poly(@kinds, height, want, dead);
+                                                                                                List<int64>:b = relay pop_poly(m, @kinds, height, want, dead);
                                                                                                 kinds = move(b);
-                                                                                                List<int64>:a = relay pop_poly(@kinds, height, want, dead);
+                                                                                                List<int64>:a = relay pop_poly(m, @kinds, height, want, dead);
                                                                                                 kinds = move(a);
                                                                                                 drop list_push(@kinds, outk);
                                                                                             } else {
                                                                                                 if (op >= 91u8 && op <= 102u8) {
                                                                                                     int64:want = 125i64;
                                                                                                     if (op >= 97u8) { want = 124i64; }
-                                                                                                    List<int64>:b = relay pop_poly(@kinds, height, want, dead);
+                                                                                                    List<int64>:b = relay pop_poly(m, @kinds, height, want, dead);
                                                                                                     kinds = move(b);
-                                                                                                    List<int64>:a = relay pop_poly(@kinds, height, want, dead);
+                                                                                                    List<int64>:a = relay pop_poly(m, @kinds, height, want, dead);
                                                                                                     kinds = move(a);
                                                                                                     drop list_push(@kinds, 127i64);
                                                                                                 } else {
                                                                                                     if ((op >= 139u8 && op <= 145u8) || (op >= 153u8 && op <= 159u8)) {
                                                                                                         int64:want = 125i64;
                                                                                                         if (op >= 153u8) { want = 124i64; }
-                                                                                                        List<int64>:u = relay pop_poly(@kinds, height, want, dead);
+                                                                                                        List<int64>:u = relay pop_poly(m, @kinds, height, want, dead);
                                                                                                         kinds = move(u);
                                                                                                         drop list_push(@kinds, want);
                                                                                                     } else {
                                                                                                         if ((op >= 146u8 && op <= 152u8) || (op >= 160u8 && op <= 166u8)) {
                                                                                                             int64:want = 125i64;
                                                                                                             if (op >= 160u8) { want = 124i64; }
-                                                                                                            List<int64>:b = relay pop_poly(@kinds, height, want, dead);
+                                                                                                            List<int64>:b = relay pop_poly(m, @kinds, height, want, dead);
                                                                                                             kinds = move(b);
-                                                                                                            List<int64>:a = relay pop_poly(@kinds, height, want, dead);
+                                                                                                            List<int64>:a = relay pop_poly(m, @kinds, height, want, dead);
                                                                                                             kinds = move(a);
                                                                                                             drop list_push(@kinds, want);
                                                                                                         } else {
                                                                                                             if (op == 167u8) {
-                                                                                                                List<int64>:u = relay pop_poly(@kinds, height, 126i64, dead);
+                                                                                                                List<int64>:u = relay pop_poly(m, @kinds, height, 126i64, dead);
                                                                                                                 kinds = move(u);
                                                                                                                 drop list_push(@kinds, 127i64);
                                                                                                             } else {
                                                                                                                 if (op == 172u8 || op == 173u8) {
-                                                                                                                    List<int64>:u = relay pop_poly(@kinds, height, 127i64, dead);
+                                                                                                                    List<int64>:u = relay pop_poly(m, @kinds, height, 127i64, dead);
                                                                                                                     kinds = move(u);
                                                                                                                     drop list_push(@kinds, 126i64);
                                                                                                                 } else {
@@ -4069,14 +5330,28 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                                                                                     if (op == 191u8) { wanta = 126i64; outk = 124i64; }
                                                                                                                     if (wanta == 0i64) {
                                                                                                                         if (op == 208u8) {
-                                                                                                                            int64:heap = relay read_u32(m.bytes, @at);
-                                                                                                                            if (heap != 112i64 && heap != 111i64) { fail BadWasm; }
-                                                                                                                            drop list_push(@kinds, heap);
+                                                                                                                            int64:heap = relay read_s33(m.bytes, @at);
+                                                                                                                            int64:kind = 0i64;
+                                                                                                                            if (heap == 0i64 - 16i64) { kind = 112i64; }
+                                                                                                                            if (heap == 0i64 - 17i64) { kind = 111i64; }
+                                                                                                                            if (m.post != 0i64) {
+                                                                                                                                if (heap == 0i64 - 18i64) { kind = 110i64; }
+                                                                                                                                if (heap == 0i64 - 19i64) { kind = 109i64; }
+                                                                                                                                if (heap == 0i64 - 20i64) { kind = 108i64; }
+                                                                                                                                if (heap == 0i64 - 21i64) { kind = 107i64; }
+                                                                                                                                if (heap == 0i64 - 22i64) { kind = 106i64; }
+                                                                                                                                if (heap == 0i64 - 15i64) { kind = 113i64; }
+                                                                                                                                if (heap == 0i64 - 14i64) { kind = 114i64; }
+                                                                                                                                if (heap == 0i64 - 13i64) { kind = 115i64; }
+                                                                                                                                if (heap >= 0i64 && heap < m.types.count) { kind = 1099511627776i64 + 549755813888i64 + heap; }
+                                                                                                                            }
+                                                                                                                            if (kind == 0i64) { fail BadWasm; }
+                                                                                                                            drop list_push(@kinds, kind);
                                                                                                                         } else {
                                                                                                                             if (op == 209u8) {
                                                                                                                                 if (kinds.count > height) {
                                                                                                                                     int64:gotk = kinds[kinds.count - 1i64];
-                                                                                                                                    if (gotk != 112i64 && gotk != 111i64) { fail BadWasm; }
+                                                                                                                                    if (raw is_ref(gotk) == 0i64) { fail BadWasm; }
                                                                                                                                     List<int64>:dropped = relay drop_to(@kinds, kinds.count - 1i64);
                                                                                                                                     kinds = move(dropped);
                                                                                                                                 } else {
@@ -4088,16 +5363,16 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                                                                                                     int64:rfi = relay read_u32(m.bytes, @at);
                                                                                                                                     if (rfi >= m.funcs.count) { fail BadWasm; }
                                                                                                                                     if (relay fn_declared(m, rfi) == 0i64) { fail BadWasm; }
-                                                                                                                                    drop list_push(@kinds, 112i64);
+                                                                                                                                    drop list_push(@kinds, 1099511627776i64 + m.funcs[rfi]);
                                                                                                                                 } else {
                                                                                                                                     if (op == 37u8 || op == 38u8) {
                                                                                                                                         int64:tb = relay read_u32(m.bytes, @at);
                                                                                                                                         if (tb >= m.table_lo.count) { fail BadWasm; }
                                                                                                                                         if (op == 38u8) {
-                                                                                                                                            List<int64>:rv = relay pop_poly(@kinds, height, m.table_elem[tb], dead);
+                                                                                                                                            List<int64>:rv = relay pop_poly(m, @kinds, height, m.table_elem[tb], dead);
                                                                                                                                             kinds = move(rv);
                                                                                                                                         }
-                                                                                                                                        List<int64>:iv = relay pop_poly(@kinds, height, 127i64, dead);
+                                                                                                                                        List<int64>:iv = relay pop_poly(m, @kinds, height, 127i64, dead);
                                                                                                                                         kinds = move(iv);
                                                                                                                                         if (op == 37u8) { drop list_push(@kinds, m.table_elem[tb]); }
                                                                                                                                     } else {
@@ -4107,11 +5382,11 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                                                                                                             uint8:sty = relay byte_at(m.bytes, at);
                                                                                                                                             at = at + 1i64;
                                                                                                                                             if (relay is_val(sty => int64) == 0i64) { fail BadWasm; }
-                                                                                                                                            List<int64>:cnd = relay pop_poly(@kinds, height, 127i64, dead);
+                                                                                                                                            List<int64>:cnd = relay pop_poly(m, @kinds, height, 127i64, dead);
                                                                                                                                             kinds = move(cnd);
-                                                                                                                                            List<int64>:rv = relay pop_poly(@kinds, height, sty => int64, dead);
+                                                                                                                                            List<int64>:rv = relay pop_poly(m, @kinds, height, sty => int64, dead);
                                                                                                                                             kinds = move(rv);
-                                                                                                                                            List<int64>:lv = relay pop_poly(@kinds, height, sty => int64, dead);
+                                                                                                                                            List<int64>:lv = relay pop_poly(m, @kinds, height, sty => int64, dead);
                                                                                                                                             kinds = move(lv);
                                                                                                                                             drop list_push(@kinds, sty => int64);
                                                                                                                                         } else {
@@ -4122,7 +5397,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                                                                                             }
                                                                                                                         }
                                                                                                                     } else {
-                                                                                                                        List<int64>:u = relay pop_poly(@kinds, height, wanta, dead);
+                                                                                                                        List<int64>:u = relay pop_poly(m, @kinds, height, wanta, dead);
                                                                                                                         kinds = move(u);
                                                                                                                         drop list_push(@kinds, outk);
                                                                                                                     }
@@ -4164,7 +5439,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
             int64:p = ts.params;
             while (p > 0i64) decreases p {
                 p = p - 1i64;
-                List<int64>:arg = relay pop_poly(@kinds, height, m.param_ty[m.type_at[tty] + p], dead);
+                List<int64>:arg = relay pop_poly(m, @kinds, height, m.param_ty[m.type_at[tty] + p], dead);
                 kinds = move(arg);
             }
             cdead[top] = 1i64;
@@ -4179,7 +5454,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
             int64:ri = 0i64;
             while (ri < carity[top]) decreases carity[top] - ri {
                 if (kinds.count > height + ri) {
-                    if (kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
+                    if (raw ref_fits(m, kinds[height + ri], relay label_ty(m, cform[top], cartype[top], ri)) == 0i64 && kinds[height + ri] != relay label_ty(m, cform[top], cartype[top], ri)) { fail BadWasm; }
                 } else {
                     if (dead == 0i64) { fail BadWasm; }
                 }
@@ -4250,7 +5525,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                 at = at + 1i64;
                 if (tyi >= m.types.count || reserved != 0u8) { fail BadWasm; }
                 callee_ty = tyi;
-                List<int64>:slot = relay pop_poly(@kinds, height, 127i64, dead);
+                List<int64>:slot = relay pop_poly(m, @kinds, height, 127i64, dead);
                 kinds = move(slot);
             }
             FuncType:cs = m.types[callee_ty];
@@ -4263,7 +5538,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
             int64:p = cs.params;
             while (p > 0i64) decreases p {
                 p = p - 1i64;
-                List<int64>:arg = relay pop_poly(@kinds, height, m.param_ty[m.type_at[callee_ty] + p], dead);
+                List<int64>:arg = relay pop_poly(m, @kinds, height, m.param_ty[m.type_at[callee_ty] + p], dead);
                 kinds = move(arg);
             }
             cdead[top] = 1i64;
@@ -4276,14 +5551,296 @@ func:check_poly = NIL(Module->:m, int64:fi) {
     fail BadWasm;
 };
 
-func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi) {
-    if (m.link_bad != 0i64) { fail BadWasm; }
+func:eval_const = int64(Module->:m, int64:at, int64:stop, List<int64>->:gvals, List<int64>->:heap, List<int64>->:hdata, List<int64>->:cvals) {
+    while (at < stop) decreases stop - at {
+        uint8:op = relay byte_at(m.bytes, at);
+        at = at + 1i64;
+        if (op == 11u8) {
+            if (cvals.count < 1i64) { pass 0i64; }
+            pass (<-cvals)[cvals.count - 1i64];
+        }
+        if (op == 65u8) { drop list_push(cvals, relay read_i32(m.bytes, @at)); }
+        else {
+            if (op == 66u8) { drop list_push(cvals, relay read_i64(m.bytes, @at)); }
+            else {
+                if (op == 67u8 || op == 68u8) {
+                    int64:n = 4i64;
+                    if (op == 68u8) { n = 8i64; }
+                    int64:bits = 0i64;
+                    int64:k = 0i64;
+                    while (k < n) decreases n - k {
+                        uint8:piece = relay byte_at(m.bytes, at);
+                        at = at + 1i64;
+                        bits = bits | ((piece => int64) << (k * 8i64));
+                        k = k + 1i64;
+                    }
+                    drop list_push(cvals, bits);
+                } else {
+                    if (op == 35u8) {
+                        int64:gi = relay read_u32(m.bytes, @at);
+                        if (gi >= gvals.count) { fail BadWasm; }
+                        drop list_push(cvals, (<-gvals)[gi]);
+                    } else {
+                        if (op == 208u8) {
+                            discard(relay read_s33(m.bytes, @at));
+                            drop list_push(cvals, 0i64 - 1i64);
+                        } else {
+                            if (op == 210u8) { drop list_push(cvals, raw func_ref(relay read_u32(m.bytes, @at))); }
+                            else {
+                                if (op == 251u8) {
+                                    List<int64>:held = raw list_init::<int64>(4i64);
+                                    int64:ci = 0i64;
+                                    while (ci < cvals.count) decreases cvals.count - ci {
+                                        drop list_push(@held, (<-cvals)[ci]);
+                                        ci = ci + 1i64;
+                                    }
+                                    List<int64>:cvlo = raw list_init::<int64>(2i64);
+                                    List<int64>:cvhi = raw list_init::<int64>(2i64);
+                                    List<int64>:next = relay gc_step(m, @at, 251u8, move(held), heap, hdata, @m.data_bytes, @m.data_n, gvals, @cvlo, @cvhi);
+                                    (<-cvals) = move(next);
+                                } else {
+                                    if (op == 253u8) {
+                                        int64:vsub = relay read_u32(m.bytes, @at);
+                                        if (vsub != 12i64) { fail BadWasm; }
+                                        at = at + 16i64;
+                                        drop list_push(cvals, 0i64);
+                                    } else { fail BadWasm; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fail BadWasm;
+};
+
+func:storage_val = int64(int64:st) never fails {
+    if (st == 119i64 || st == 120i64) { pass 127i64; }
+    pass st;
+};
+
+func:val_sub_one = int64(Module->:m, int64:got, int64:want) never fails {
+    if (got == want) { pass 1i64; }
+    pass raw ref_fits(m, got, want);
+};
+
+func:check_subs = NIL(Module->:m) {
+    int64:ti = 0i64;
+    while (ti < m.type_super.count) decreases m.type_super.count - ti {
+        int64:super = m.type_super[ti];
+        if (super >= 0i64) {
+            if (ti >= m.type_kind.count || super >= m.type_kind.count || ti >= m.types.count || super >= m.types.count) { fail BadWasm; }
+            if (m.type_kind[ti] != m.type_kind[super]) { fail BadWasm; }
+            if (m.type_kind[ti] == 0i64) {
+                if (m.types[ti].params != m.types[super].params || m.types[ti].rets != m.types[super].rets) { fail BadWasm; }
+                int64:k = 0i64;
+                while (k < m.types[ti].params) decreases m.types[ti].params - k {
+                    if (raw val_sub_one(m, m.param_ty[m.type_at[super] + k], m.param_ty[m.type_at[ti] + k]) == 0i64) { fail BadWasm; }
+                    k = k + 1i64;
+                }
+                k = 0i64;
+                while (k < m.types[ti].rets) decreases m.types[ti].rets - k {
+                    if (raw val_sub_one(m, m.ret_ty[m.ret_at[ti] + k], m.ret_ty[m.ret_at[super] + k]) == 0i64) { fail BadWasm; }
+                    k = k + 1i64;
+                }
+            } else {
+                if (ti >= m.field_n.count || super >= m.field_n.count || ti >= m.field_at.count || super >= m.field_at.count) { fail BadWasm; }
+                if (m.field_n[ti] < m.field_n[super]) { fail BadWasm; }
+                int64:k = 0i64;
+                while (k < m.field_n[super]) decreases m.field_n[super] - k {
+                    if (m.field_at[ti] + k >= m.field_mut.count || m.field_at[super] + k >= m.field_mut.count || m.field_at[ti] + k >= m.field_ty.count || m.field_at[super] + k >= m.field_ty.count) { fail BadWasm; }
+                    int64:subm = m.field_mut[m.field_at[ti] + k];
+                    int64:superm = m.field_mut[m.field_at[super] + k];
+                    int64:subt = m.field_ty[m.field_at[ti] + k];
+                    int64:supert = m.field_ty[m.field_at[super] + k];
+                    if (subm != superm) { fail BadWasm; }
+                    if (superm != 0i64) {
+                        if (subt != supert) { fail BadWasm; }
+                    } else {
+                        if (subt == 119i64 || subt == 120i64 || supert == 119i64 || supert == 120i64) {
+                            if (subt != supert) { fail BadWasm; }
+                        } else {
+                            if (raw val_sub_one(m, subt, supert) == 0i64) { fail BadWasm; }
+                        }
+                    }
+                    k = k + 1i64;
+                }
+            }
+        }
+        ti = ti + 1i64;
+    }
+    pass NIL;
+};
+
+func:heap_imm = int64(int64:heap) never fails {
+    if (heap >= 0i64) { pass 1099511627776i64 + heap + 549755813888i64; }
+    if (heap == 0i64 - 16i64) { pass 112i64; }
+    if (heap == 0i64 - 17i64) { pass 111i64; }
+    if (heap == 0i64 - 18i64) { pass 110i64; }
+    if (heap == 0i64 - 19i64) { pass 109i64; }
+    if (heap == 0i64 - 20i64) { pass 108i64; }
+    if (heap == 0i64 - 21i64) { pass 107i64; }
+    if (heap == 0i64 - 22i64) { pass 106i64; }
+    if (heap == 0i64 - 15i64) { pass 113i64; }
+    if (heap == 0i64 - 14i64) { pass 114i64; }
+    if (heap == 0i64 - 13i64) { pass 115i64; }
+    pass 0i64;
+};
+
+func:check_const = NIL(Module->:m, int64:start, int64:len, int64:want) {
+    List<int64>:kinds = raw list_init::<int64>(4i64);
+    int64:at = start;
+    int64:stop = start + len;
+    while (at < stop) decreases stop - at {
+        uint8:op = relay byte_at(m.bytes, at);
+        at = at + 1i64;
+        if (op == 11u8) { break; }
+        if (op == 65u8) { discard(relay read_i32(m.bytes, @at)); drop list_push(@kinds, 127i64); continue; }
+        if (op == 66u8) { discard(relay read_i64(m.bytes, @at)); drop list_push(@kinds, 126i64); continue; }
+        if (op == 67u8) { at = at + 4i64; drop list_push(@kinds, 125i64); continue; }
+        if (op == 68u8) { at = at + 8i64; drop list_push(@kinds, 124i64); continue; }
+        if (op == 253u8) {
+            int64:sub = relay read_u32(m.bytes, @at);
+            if (sub != 12i64) { fail BadWasm; }
+            at = at + 16i64;
+            drop list_push(@kinds, 123i64);
+            continue;
+        }
+        if (op == 35u8) {
+            int64:gi = relay read_u32(m.bytes, @at);
+            if (gi >= m.global_ty.count || m.global_mut[gi] != 0i64) { fail BadWasm; }
+            drop list_push(@kinds, m.global_ty[gi]);
+            continue;
+        }
+        if (op == 208u8) {
+            int64:heap = relay read_s33(m.bytes, @at);
+            int64:vt = raw heap_imm(heap);
+            if (vt == 0i64) { fail BadWasm; }
+            drop list_push(@kinds, vt);
+            continue;
+        }
+        if (op == 210u8) {
+            int64:fi = relay read_u32(m.bytes, @at);
+            if (fi >= m.funcs.count) { fail BadWasm; }
+            drop list_push(@kinds, 1099511627776i64 + m.funcs[fi]);
+            continue;
+        }
+        if (op == 251u8) {
+            int64:sub = relay read_u32(m.bytes, @at);
+            if (sub == 28i64) {
+                if (kinds.count < 1i64 || kinds[kinds.count - 1i64] != 127i64) { fail BadWasm; }
+                kinds[kinds.count - 1i64] = 204i64;
+                continue;
+            }
+            if (sub == 26i64 || sub == 27i64) {
+                if (kinds.count < 1i64) { fail BadWasm; }
+                int64:srcnull = raw ref_nullable(kinds[kinds.count - 1i64]);
+                if (sub == 27i64) {
+                    if (srcnull != 0i64) { kinds[kinds.count - 1i64] = 111i64; }
+                    else { kinds[kinds.count - 1i64] = 201i64; }
+                } else {
+                    if (srcnull != 0i64) { kinds[kinds.count - 1i64] = 110i64; }
+                    else { kinds[kinds.count - 1i64] = 202i64; }
+                }
+                continue;
+            }
+            int64:ty = 0i64;
+            if (sub == 0i64 || sub == 1i64 || sub == 6i64 || sub == 7i64) { ty = relay read_u32(m.bytes, @at); }
+            if (ty >= m.type_kind.count) { fail BadWasm; }
+            if (sub == 0i64 || sub == 1i64) {
+                int64:n = m.field_n[ty];
+                if (sub == 0i64 && kinds.count < n) { fail BadWasm; }
+                int64:k = 0i64;
+                while (sub == 0i64 && k < n) decreases n - k {
+                    int64:wantf = raw storage_val(m.field_ty[m.field_at[ty] + k]);
+                    int64:gotf = kinds[kinds.count - n + k];
+                    if (raw val_sub_one(m, gotf, wantf) == 0i64) { fail BadWasm; }
+                    k = k + 1i64;
+                }
+                if (sub == 0i64) {
+                    List<int64>:kept = relay drop_to(@kinds, kinds.count - n);
+                    kinds = move(kept);
+                }
+                drop list_push(@kinds, 1099511627776i64 + ty);
+                continue;
+            }
+            if (sub == 8i64) {
+                ty = relay read_u32(m.bytes, @at);
+                int64:nfix = relay read_u32(m.bytes, @at);
+                if (ty >= m.type_kind.count || m.type_kind[ty] != 2i64) { fail BadWasm; }
+                if (kinds.count < nfix) { fail BadWasm; }
+                int64:wantf = raw storage_val(m.field_ty[m.field_at[ty]]);
+                int64:k = 0i64;
+                while (k < nfix) decreases nfix - k {
+                    if (raw val_sub_one(m, kinds[kinds.count - nfix + k], wantf) == 0i64) { fail BadWasm; }
+                    k = k + 1i64;
+                }
+                if (nfix > 0i64) {
+                    List<int64>:kept = relay drop_to(@kinds, kinds.count - nfix);
+                    kinds = move(kept);
+                }
+                drop list_push(@kinds, 1099511627776i64 + ty);
+                continue;
+            }
+            if (sub == 9i64 || sub == 10i64) { fail BadWasm; }
+            if (sub == 9i64 || sub == 10i64) {
+                ty = relay read_u32(m.bytes, @at);
+                discard(relay read_u32(m.bytes, @at));
+                if (ty >= m.type_kind.count || m.type_kind[ty] != 2i64) { fail BadWasm; }
+                if (kinds.count < 2i64 || kinds[kinds.count - 1i64] != 127i64 || kinds[kinds.count - 2i64] != 127i64) { fail BadWasm; }
+                List<int64>:kept = relay drop_to(@kinds, kinds.count - 2i64);
+                kinds = move(kept);
+                drop list_push(@kinds, 1099511627776i64 + ty);
+                continue;
+            }
+            if (sub == 6i64 || sub == 7i64) {
+                if (kinds.count < 1i64 || kinds[kinds.count - 1i64] != 127i64) { fail BadWasm; }
+                if (sub == 6i64) {
+                    if (kinds.count < 2i64) { fail BadWasm; }
+                    int64:wantf = raw storage_val(m.field_ty[m.field_at[ty]]);
+                    if (raw val_sub_one(m, kinds[kinds.count - 2i64], wantf) == 0i64) { fail BadWasm; }
+                    List<int64>:kept = relay drop_to(@kinds, kinds.count - 2i64);
+                    kinds = move(kept);
+                } else {
+                    List<int64>:kept = relay drop_to(@kinds, kinds.count - 1i64);
+                    kinds = move(kept);
+                }
+                drop list_push(@kinds, 1099511627776i64 + ty);
+                continue;
+            }
+            fail BadWasm;
+        }
+        fail BadWasm;
+    }
+    if (kinds.count != 1i64) { fail BadWasm; }
+    if (raw val_sub_one(m, kinds[0i64], want) == 0i64) { fail BadWasm; }
+    pass NIL;
+};
+
+func:check_module = NIL(Module->:m) {
+    if (m.post != 0i64) {
+        relay check_subs(m);
+        int64:g = 0i64;
+        while (g < m.global_ty.count) decreases m.global_ty.count - g {
+            if (g < m.global_init_len.count && m.global_init_len[g] > 0i64) {
+                relay check_const(m, m.global_init_at[g], m.global_init_len[g], m.global_ty[g]);
+            }
+            g = g + 1i64;
+        }
+    }
     int64:i = 0i64;
     while (i < m.funcs.count) decreases m.funcs.count - i {
-        Result<NIL>:checked = check_poly(m, i);
-        if (checked.is_error) { fail checked.err; }
+        relay check_poly(m, i);
         i = i + 1i64;
     }
+    pass NIL;
+};
+
+func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:heap, List<int64>->:hdata) {
+    if (m.link_bad != 0i64) { fail BadWasm; }
+    relay check_module(m);
     int64:di = 0i64;
     while (di < m.data_n.count) decreases m.data_n.count - di {
         drop list_push(drops, 0i64);
@@ -4316,6 +5873,10 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
     int64:g = 0i64;
     while (g < m.global_val.count) decreases m.global_val.count - g {
         int64:gv = m.global_val[g];
+        if (g < m.global_init_len.count && m.global_init_len[g] > 0i64) {
+            List<int64>:cvals = raw list_init::<int64>(4i64);
+            gv = relay eval_const(m, m.global_init_at[g], m.global_init_at[g] + m.global_init_len[g], gvals, heap, hdata, @cvals);
+        }
         if (m.global_ty[g] == 123i64) {
             drop list_push(vlo, m.global_lo[g]);
             drop list_push(vhi, m.global_hi[g]);
@@ -4324,6 +5885,7 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         drop list_push(gvals, gv);
         g = g + 1i64;
     }
+    relay fill_elems(m, gvals, heap, hdata, 0i64);
     if (m.has_table != 0i64) {
         int64:want = 0i64;
         int64:ti = 0i64;
@@ -4335,6 +5897,19 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         while (tab.count < want) decreases want - tab.count {
             drop list_push(tab, 0i64 - 1i64);
         }
+        int64:ti0 = 0i64;
+        while (ti0 < m.table_init_len.count) decreases m.table_init_len.count - ti0 {
+            if (m.table_init_len[ti0] > 0i64) {
+                List<int64>:cvals = raw list_init::<int64>(4i64);
+                int64:entry = relay eval_const(m, m.table_init_at[ti0], m.table_init_at[ti0] + m.table_init_len[ti0], gvals, heap, hdata, @cvals);
+                int64:k0 = 0i64;
+                while (k0 < m.table_lo[ti0]) decreases m.table_lo[ti0] - k0 {
+                    (<-tab)[m.table_base[ti0] + k0] = entry;
+                    k0 = k0 + 1i64;
+                }
+            }
+            ti0 = ti0 + 1i64;
+        }
         int64:seg = 0i64;
         while (seg < m.elem_off.count) decreases m.elem_off.count - seg {
             int64:off = m.elem_off[seg];
@@ -4344,7 +5919,13 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
             if (off + nidx > tab.count) { fail BadWasm; }
             int64:k = 0i64;
             while (k < nidx) decreases nidx - k {
-                (<-tab)[m.table_base[tb] + off + k] = m.elem_idx[m.elem_at[seg] + k];
+                int64:sloti = m.elem_at[seg] + k;
+                int64:entry = m.elem_idx[sloti];
+                if (sloti < m.elem_expr_len.count && m.elem_expr_len[sloti] > 0i64) {
+                    entry = relay elem_value(m, gvals, heap, hdata, seg, k, 0i64);
+                }
+                if (entry >= 0i64 && raw is_func_ref(entry) == 0i64 && raw is_heap_ref(entry) == 0i64 && raw is_i31_ref(entry) == 0i64) { entry = raw func_ref(entry); }
+                (<-tab)[m.table_base[tb] + off + k] = entry;
                 k = k + 1i64;
             }
             seg = seg + 1i64;
@@ -4378,7 +5959,7 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
     List<int64>:ex_id = raw list_init::<int64>(1i64);
     drop list_push(@ex_id, 0i64 - 1i64);
     List<int64>:ex_vals = raw list_init::<int64>(2i64);
-        discard(relay run_func(m, m.start_fn, @none, 0i64, mem, gvals, tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0, @sink_vals, @sink_tys, vlo, vhi, @tag_bank, @ex_flag, @ex_id, @ex_vals));
+        discard(relay run_func(m, m.start_fn, @none, 0i64, mem, gvals, tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0, @sink_vals, @sink_tys, vlo, vhi, heap, hdata, @tag_bank, @ex_flag, @ex_id, @ex_vals));
         if (ex_flag[0i64] != 0i64) { fail Trap; }
     }
     pass NIL;
@@ -4397,7 +5978,9 @@ pub func:run_export = int64(Module->:m, string:name) {
     List<int64>:drops = raw list_init::<int64>(2i64);
     List<int64>:vlo = raw list_init::<int64>(4i64);
     List<int64>:vhi = raw list_init::<int64>(4i64);
-    relay instantiate(m, @mem, @gvals, @tab, @drops, @vlo, @vhi);
+    List<int64>:heap = raw list_init::<int64>(4i64);
+    List<int64>:hdata = raw list_init::<int64>(4i64);
+    relay instantiate(m, @mem, @gvals, @tab, @drops, @vlo, @vhi, @heap, @hdata);
 
     List<int64>:ids = raw list_init::<int64>(2i64);
     int64:tg = 0i64;
@@ -4420,7 +6003,7 @@ pub func:run_export = int64(Module->:m, string:name) {
     List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
     List<int64>:sink_vals = raw list_init::<int64>(1i64);
     List<int64>:sink_tys = raw list_init::<int64>(1i64);
-    int64:got = relay run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0, @sink_vals, @sink_tys, @vlo, @vhi, @tag_bank, @ex_flag, @ex_id, @ex_vals);
+    int64:got = relay run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0, @sink_vals, @sink_tys, @vlo, @vhi, @heap, @hdata, @tag_bank, @ex_flag, @ex_id, @ex_vals);
     if (ex_flag[0i64] != 0i64) { fail Trap; }
     pass got;
 };
@@ -4466,6 +6049,11 @@ func:parse_arg = int64(string:text, int64->:at) {
             pass 0i64 - 1i64;
         }
     }
+    if (here < text.len && text.ptr[here] == 45u8) {
+        (<-at) = here + 1i64;
+        int64:mag = relay parse_u64(text, at);
+        pass 0i64 - mag;
+    }
     pass relay parse_u64(text, at);
 };
 
@@ -4476,7 +6064,9 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
     List<int64>:drops = raw list_init::<int64>(2i64);
     List<int64>:vlo = raw list_init::<int64>(4i64);
     List<int64>:vhi = raw list_init::<int64>(4i64);
-    relay instantiate(m, @mem, @gvals, @tab, @drops, @vlo, @vhi);
+    List<int64>:heap = raw list_init::<int64>(4i64);
+    List<int64>:hdata = raw list_init::<int64>(4i64);
+    relay instantiate(m, @mem, @gvals, @tab, @drops, @vlo, @vhi, @heap, @hdata);
 
     List<int64>:ids = raw list_init::<int64>(2i64);
     int64:tg = 0i64;
@@ -4552,12 +6142,12 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
             if (found == 0i64 || slot >= gvals.count) { fail BadWasm; }
             string:shown = string_concat("", "");
             int64:gty = m.global_ty[slot];
-            if (gty == 112i64 || gty == 111i64) {
+            if (raw is_ref(gty) != 0i64) {
                 List<int64>:gv = raw list_init::<int64>(2i64);
                 List<int64>:gt = raw list_init::<int64>(2i64);
                 drop list_push(@gv, gvals[slot]);
                 drop list_push(@gt, gty);
-                string:built = relay show_line(@gv, @gt, @vlo, @vhi);
+                string:built = relay show_line(@gv, @gt, @vlo, @vhi, @heap);
                 shown = move(built);
             }
             drop list_push(@out, CallOut{ status: 0i64, value: gvals[slot], kind: gty, text: move(shown) });
@@ -4590,7 +6180,7 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
         ex_flag[0i64] = 0i64;
         List<int64>:fresh_ex = relay drop_to(@ex_vals, 0i64);
         ex_vals = move(fresh_ex);
-        Result<int64>:ran = run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0, @sink_vals, @sink_tys, @vlo, @vhi, @tag_bank, @ex_flag, @ex_id, @ex_vals);
+        Result<int64>:ran = run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0, @sink_vals, @sink_tys, @vlo, @vhi, @heap, @hdata, @tag_bank, @ex_flag, @ex_id, @ex_vals);
         if (ran.is_error == false && ex_flag[0i64] != 0i64) { drop list_push(@out, CallOut{ status: 1i64, value: 0i64, kind: 0i64, text: string_concat("", "") }); }
         else {
         if (ran.is_error) {
@@ -4603,8 +6193,8 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
             if (sig.rets == 0i64) { drop list_push(@out, CallOut{ status: 3i64, value: 0i64, kind: 0i64, text: string_concat("", "") }); }
             else {
                 string:shown = string_concat("", "");
-                if (sig.rets != 1i64 || sig.ret == 112i64 || sig.ret == 111i64 || sig.ret == 123i64) {
-                    string:built = relay show_line(@sink_vals, @sink_tys, @vlo, @vhi);
+                if (sig.rets != 1i64 || raw is_ref(sig.ret) != 0i64 || sig.ret == 123i64) {
+                    string:built = relay show_line(@sink_vals, @sink_tys, @vlo, @vhi, @heap);
                     shown = move(built);
                 }
                 drop list_push(@out, CallOut{ status: 0i64, value: ran.value, kind: sig.ret, text: move(shown) });
@@ -4616,7 +6206,9 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
 };
 
 pub func:open_instance = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi) {
-    relay instantiate(m, mem, gvals, tab, drops, vlo, vhi);
+    List<int64>:heap = raw list_init::<int64>(4i64);
+    List<int64>:hdata = raw list_init::<int64>(4i64);
+    relay instantiate(m, mem, gvals, tab, drops, vlo, vhi, @heap, @hdata);
     pass NIL;
 };
 
@@ -4624,11 +6216,7 @@ pub func:apply_guest = NIL(Module->:guest, int64:owner, List<int64>->:tab) {
     if (guest.foreign_table == 0i64) { fail BadWasm; }
     if (guest.link_bad != 0i64) { fail BadWasm; }
     if (tab.count < guest.foreign_min) { fail BadWasm; }
-    int64:i = 0i64;
-    while (i < guest.funcs.count) decreases guest.funcs.count - i {
-        relay check_poly(guest, i);
-        i = i + 1i64;
-    }
+    relay check_module(guest);
     int64:seg = 0i64;
     while (seg < guest.elem_off.count) decreases guest.elem_off.count - seg {
         int64:off = guest.elem_off[seg];
@@ -4639,7 +6227,7 @@ pub func:apply_guest = NIL(Module->:guest, int64:owner, List<int64>->:tab) {
         while (k < nidx) decreases nidx - k {
             int64:fn = guest.elem_idx[guest.elem_at[seg] + k];
             if (fn >= guest.funcs.count) { fail BadWasm; }
-            (<-tab)[off + k] = (owner * 1048576i64) + fn;
+            (<-tab)[off + k] = raw func_ref((owner * 1048576i64) + fn);
             k = k + 1i64;
         }
         seg = seg + 1i64;
@@ -4675,7 +6263,9 @@ pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<i
     List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
     List<int64>:sink_vals = raw list_init::<int64>(1i64);
     List<int64>:sink_tys = raw list_init::<int64>(1i64);
-    Result<int64>:ran = run_func(m, fi, @args, 0i64, mem, gvals, tab, guest1, guest2, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0, @sink_vals, @sink_tys, vlo, vhi, @tag_bank, @ex_flag, @ex_id, @ex_vals);
+    List<int64>:heap = raw list_init::<int64>(4i64);
+    List<int64>:hdata = raw list_init::<int64>(4i64);
+    Result<int64>:ran = run_func(m, fi, @args, 0i64, mem, gvals, tab, guest1, guest2, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0, @sink_vals, @sink_tys, vlo, vhi, @heap, @hdata, @tag_bank, @ex_flag, @ex_id, @ex_vals);
     if (ran.is_error == false && ex_flag[0i64] != 0i64) { pass CallOut{ status: 1i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
     if (ran.is_error) {
         if (ran.err == Trap) { pass CallOut{ status: 1i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
@@ -4693,6 +6283,112 @@ func:limits_ok = int64(int64:have, int64:have_max, int64:have_has, int64:want, i
         if (have_max > want_max) { pass 0i64; }
     }
     pass 1i64;
+};
+
+func:seen_has = int64(List<int64>->:seen, int64:key) never fails {
+    int64:i = 0i64;
+    while (i < seen.count) decreases seen.count - i {
+        if ((<-seen)[i] == key) { pass 1i64; }
+        i = i + 1i64;
+    }
+    pass 0i64;
+};
+
+func:deft_eq = int64(Module->:a, int64:ta, Module->:b, int64:tb, List<int64>->:seen) never fails {
+    if (ta < 0i64 || tb < 0i64 || ta >= a.type_rec.count || tb >= b.type_rec.count) { pass 0i64; }
+    int64:ga = a.type_rec[ta];
+    int64:gb = b.type_rec[tb];
+    if (ta - ga != tb - gb) { pass 0i64; }
+    int64:key = ((ga * 4096i64) + gb) * 2i64;
+    if (raw seen_has(seen, key) != 0i64) { pass 1i64; }
+    drop list_push(seen, key);
+    int64:na = 0i64;
+    while (ga + na < a.type_rec.count && a.type_rec[ga + na] == ga) decreases a.type_rec.count - (ga + na) { na = na + 1i64; }
+    int64:nb = 0i64;
+    while (gb + nb < b.type_rec.count && b.type_rec[gb + nb] == gb) decreases b.type_rec.count - (gb + nb) { nb = nb + 1i64; }
+    if (na != nb || na == 0i64) { pass 0i64; }
+    int64:off = 0i64;
+    while (off < na) decreases na - off {
+        int64:ia = ga + off;
+        int64:ib = gb + off;
+        if (ia >= a.type_final.count || ib >= b.type_final.count || ia >= a.field_n.count || ib >= b.field_n.count) { pass 0i64; }
+        if (ia >= a.type_super.count || ib >= b.type_super.count || ia >= a.type_kind.count || ib >= b.type_kind.count || ia >= a.field_at.count || ib >= b.field_at.count) { pass 0i64; }
+        if (a.type_final[ia] != b.type_final[ib] || a.type_kind[ia] != b.type_kind[ib]) { pass 0i64; }
+        int64:sa = a.type_super[ia];
+        int64:sb = b.type_super[ib];
+        if ((sa < 0i64) != (sb < 0i64)) { pass 0i64; }
+        if (sa >= 0i64) {
+            if (sa >= ga && sa < ga + na) {
+                if (sb < gb || sb >= gb + nb || sa - ga != sb - gb) { pass 0i64; }
+            } else {
+                if (sb >= gb && sb < gb + nb) { pass 0i64; }
+                if (raw deft_eq(a, sa, b, sb, seen) == 0i64) { pass 0i64; }
+            }
+        }
+        if (a.type_kind[ia] == 0i64) {
+            if (a.types[ia].params != b.types[ib].params || a.types[ia].rets != b.types[ib].rets) { pass 0i64; }
+            int64:k = 0i64;
+            while (k < a.types[ia].params) decreases a.types[ia].params - k {
+                if (raw slot_eq(a, a.param_ty[a.type_at[ia] + k], ga, na, b, b.param_ty[b.type_at[ib] + k], gb, nb, seen) == 0i64) { pass 0i64; }
+                k = k + 1i64;
+            }
+            k = 0i64;
+            while (k < a.types[ia].rets) decreases a.types[ia].rets - k {
+                if (raw slot_eq(a, a.ret_ty[a.ret_at[ia] + k], ga, na, b, b.ret_ty[b.ret_at[ib] + k], gb, nb, seen) == 0i64) { pass 0i64; }
+                k = k + 1i64;
+            }
+        } else {
+            if (a.field_n[ia] != b.field_n[ib]) { pass 0i64; }
+            int64:k = 0i64;
+            while (k < a.field_n[ia]) decreases a.field_n[ia] - k {
+                if (a.field_at[ia] + k >= a.field_ty.count || b.field_at[ib] + k >= b.field_ty.count || a.field_at[ia] + k >= a.field_mut.count || b.field_at[ib] + k >= b.field_mut.count) { pass 0i64; }
+                if (a.field_mut[a.field_at[ia] + k] != b.field_mut[b.field_at[ib] + k]) { pass 0i64; }
+                if (raw slot_eq(a, a.field_ty[a.field_at[ia] + k], ga, na, b, b.field_ty[b.field_at[ib] + k], gb, nb, seen) == 0i64) { pass 0i64; }
+                k = k + 1i64;
+            }
+        }
+        off = off + 1i64;
+    }
+    pass 1i64;
+};
+
+func:slot_eq = int64(Module->:a, int64:va, int64:ga, int64:na, Module->:b, int64:vb, int64:gb, int64:nb, List<int64>->:seen) never fails {
+    if (raw is_ref(va) == 0i64 || raw is_ref(vb) == 0i64) {
+        if (va == vb) { pass 1i64; }
+        pass 0i64;
+    }
+    if (raw ref_nullable(va) != raw ref_nullable(vb)) { pass 0i64; }
+    int64:ha = raw ref_heap(va);
+    int64:hb = raw ref_heap(vb);
+    if (ha >= 0i64 && ha < a.type_kind.count && hb >= 0i64 && hb < b.type_kind.count) {
+        if (ha >= ga && ha < ga + na) {
+            if (hb < gb || hb >= gb + nb || ha - ga != hb - gb) { pass 0i64; }
+            pass 1i64;
+        }
+        if (hb >= gb && hb < gb + nb) { pass 0i64; }
+        pass raw deft_eq(a, ha, b, hb, seen);
+    }
+    if (ha == hb) { pass 1i64; }
+    pass 0i64;
+};
+
+func:deft_sub = int64(Module->:em, int64:ety, Module->:im, int64:ity) never fails {
+    List<int64>:seen = raw list_init::<int64>(4i64);
+    int64:cur = ety;
+    int64:guard = 0i64;
+    while (guard < 64i64) decreases 64i64 - guard {
+        if (raw deft_eq(em, cur, im, ity, @seen) != 0i64) { pass 1i64; }
+        if (cur < 0i64 || cur >= em.type_super.count) { pass 0i64; }
+        int64:super = em.type_super[cur];
+        if (super < 0i64) { pass 0i64; }
+        cur = super;
+        guard = guard + 1i64;
+    }
+    pass 0i64;
+};
+
+func:func_import_ok = int64(Module->:im, int64:ity, Module->:em, int64:ety) never fails {
+    pass raw deft_sub(em, ety, im, ity);
 };
 
 func:type_same = int64(Module->:a, int64:aty, Module->:b, int64:bty) never fails {
@@ -4803,7 +6499,7 @@ func:float_text = string(int64:bits, int64:width) {
     pass (string_concat(string_from_bytes(shown.ptr, shown.len), ""));
 };
 
-func:show_one = string(int64:ty, int64:val, List<int64>->:vlo, List<int64>->:vhi) {
+func:show_one = string(int64:ty, int64:val, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:heap) {
     if (ty == 127i64) { pass (string_concat("i32 ", raw bits_text_local(val))); }
     if (ty == 126i64) { pass (string_concat("i64 ", raw bits_text_local(val))); }
     if (ty == 125i64) { pass relay float_text(val, 8i64); }
@@ -4814,7 +6510,35 @@ func:show_one = string(int64:ty, int64:val, List<int64>->:vlo, List<int64>->:vhi
     }
     if (ty == 111i64) {
         if (val < 0i64) { pass (string_concat("externref null", "")); }
+        if (raw is_heap_ref(val) != 0i64) {
+            int64:hindex = val - 2305843009213693952i64;
+            if ((hindex * 4i64) + 3i64 < heap.count && (<-heap)[hindex * 4i64] == 3i64) {
+                val = (<-heap)[(hindex * 4i64) + 3i64];
+            }
+        }
         pass (string_concat("externref ", raw bits_text_local(val)));
+    }
+    if (raw is_ref(ty) != 0i64) {
+        string:name = string_concat("anyref", "");
+        if (ty == 109i64) { name = string_concat("eqref", ""); }
+        if (ty == 108i64) { name = string_concat("i31ref", ""); }
+        if (ty == 107i64) { name = string_concat("structref", ""); }
+        if (ty == 106i64) { name = string_concat("arrayref", ""); }
+        if (ty == 112i64) { name = string_concat("funcref", ""); }
+        if (ty == 111i64) { name = string_concat("externref", ""); }
+        if (val < 0i64) { pass (string_concat(name, " null")); }
+        if (raw is_i31_ref(val) != 0i64) { pass (string_concat("i31ref ref", "")); }
+        if (raw is_heap_ref(val) != 0i64) {
+            int64:hindex = val - 2305843009213693952i64;
+            if ((hindex * 4i64) < heap.count) {
+                int64:hk = (<-heap)[hindex * 4i64];
+                if (hk == 1i64) { pass (string_concat("structref ref", "")); }
+                if (hk == 2i64) { pass (string_concat("arrayref ref", "")); }
+            }
+            pass (string_concat(name, " ref"));
+        }
+        if (ty == 111i64) { pass (string_concat("externref ", raw bits_text_local(val))); }
+        pass (string_concat("anyref ", raw bits_text_local(val)));
     }
     if (ty == 123i64) {
         if (val < 0i64 || val >= vlo.count) { fail BadWasm; }
@@ -4833,7 +6557,7 @@ func:show_one = string(int64:ty, int64:val, List<int64>->:vlo, List<int64>->:vhi
     fail BadWasm;
 };
 
-func:show_line = string(List<int64>->:vals, List<int64>->:tys, List<int64>->:vlo, List<int64>->:vhi) {
+func:show_line = string(List<int64>->:vals, List<int64>->:tys, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:heap) {
     string:line = string_concat("", "");
     int64:i = 0i64;
     while (i < vals.count) decreases vals.count - i {
@@ -4841,7 +6565,7 @@ func:show_line = string(List<int64>->:vals, List<int64>->:tys, List<int64>->:vlo
             string:spaced = string_concat(line, " ");
             line = move(spaced);
         }
-        string:one = relay show_one((<-tys)[i], (<-vals)[i], vlo, vhi);
+        string:one = relay show_one((<-tys)[i], (<-vals)[i], vlo, vhi, heap);
         string:joined = string_concat(line, one);
         line = move(joined);
         i = i + 1i64;
@@ -4874,6 +6598,8 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
     List<int64>:local_drops = raw list_init::<int64>(1i64);
     List<int64>:vlo = raw list_init::<int64>(8i64);
     List<int64>:vhi = raw list_init::<int64>(8i64);
+    List<int64>:heap = raw list_init::<int64>(4i64);
+    List<int64>:hdata = raw list_init::<int64>(4i64);
     List<List<int64>>:tag_bank = raw list_init::<List<int64>>(2i64);
     List<int64>:ex_flag = raw list_init::<int64>(1i64);
     drop list_push(@ex_flag, 0i64);
@@ -4914,15 +6640,8 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                 continue;
             }
             Module:module = move(decoded.value);
-            int64:vi = 0i64;
-            int64:valid = 1i64;
-            int64:badfn = 0i64 - 1i64;
-            while (vi < module.funcs.count) decreases module.funcs.count - vi {
-                Result<NIL>:checked = check_poly(@module, vi);
-                if (checked.is_error) { valid = 0i64; if (badfn < 0i64) { badfn = vi; } }
-                vi = vi + 1i64;
-            }
-            if (valid == 0i64) {
+            Result<NIL>:checked = check_module(@module);
+            if (checked.is_error) {
                 drop list_push(@out, "bad");
                 continue;
             }
@@ -4969,7 +6688,11 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                             else {
                                 int64:fi = efi.value;
                                 int64:ety = mods[src].funcs[fi];
-                                if (raw type_same(@module, module.import_ty[imp], @(mods[src]), ety) == 0i64) { linked_ok = 0i64; }
+                                if (mvp == 0i64) {
+                                    if (raw func_import_ok(@module, module.import_ty[imp], @(mods[src]), ety) == 0i64) { linked_ok = 0i64; }
+                                } else {
+                                    if (raw type_same(@module, module.import_ty[imp], @(mods[src]), ety) == 0i64) { linked_ok = 0i64; }
+                                }
                                 int64:dst = src;
                                 int64:dfn = fi;
                                 if (fi < mods[src].import_n) {
@@ -5105,10 +6828,27 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                 }
                 while (fresh_tab.count < want_slots) decreases want_slots - fresh_tab.count { drop list_push(@fresh_tab, 0i64 - 1i64); }
                 if (module.table_has_max != 0i64) { tmax = module.table_max; thas = 1i64; }
+                int64:ti0 = 0i64;
+                while (ti0 < module.table_init_len.count) decreases module.table_init_len.count - ti0 {
+                    if (module.table_init_len[ti0] > 0i64) {
+                        List<int64>:cvals = raw list_init::<int64>(4i64);
+                        int64:entry = relay eval_const(@module, module.table_init_at[ti0], module.table_init_at[ti0] + module.table_init_len[ti0], @fresh_g, @heap, @hdata, @cvals);
+                        int64:k0 = 0i64;
+                        while (k0 < module.table_lo[ti0]) decreases module.table_lo[ti0] - k0 {
+                            fresh_tab[module.table_base[ti0] + k0] = entry;
+                            k0 = k0 + 1i64;
+                        }
+                    }
+                    ti0 = ti0 + 1i64;
+                }
             }
             int64:g = glob_imp;
             while (g < module.global_val.count) decreases module.global_val.count - g {
                 int64:gv = module.global_val[g];
+                if (module.global_from[g] == 0i64 && g < module.global_init_len.count && module.global_init_len[g] > 0i64) {
+                    List<int64>:cvals = raw list_init::<int64>(4i64);
+                    gv = relay eval_const(@module, module.global_init_at[g], module.global_init_at[g] + module.global_init_len[g], @fresh_g, @heap, @hdata, @cvals);
+                }
                 if (module.global_from[g] != 0i64) {
                     int64:srcg = module.global_src[g];
                     if (srcg < glob_imp) { gv = fresh_g[srcg]; }
@@ -5152,6 +6892,7 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                     seg = seg + 1i64;
                 }
             }
+            relay fill_elems(@module, @fresh_g, @heap, @hdata, slot);
             if (module.has_table != 0i64) {
                 int64:seg = 0i64;
                 while (seg < module.elem_off.count) decreases module.elem_off.count - seg {
@@ -5207,9 +6948,15 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                     if (off < 0i64) { seg = seg + 1i64; continue; }
                     int64:k = 0i64;
                     while (k < nidx) decreases nidx - k {
-                        int64:fn = module.elem_idx[module.elem_at[seg] + k];
+                        int64:sloti = module.elem_at[seg] + k;
+                        int64:fn = module.elem_idx[sloti];
                         int64:entry = 0i64 - 1i64;
-                        if (fn >= 0i64) { entry = ((slot + 1i64) * 1048576i64) + fn; }
+                        if (sloti < module.elem_expr_len.count && module.elem_expr_len[sloti] > 0i64) {
+                            entry = relay elem_value(@module, @fresh_g, @heap, @hdata, seg, k, slot);
+                            if (raw is_func_ref(entry) != 0i64) { entry = raw func_ref(((slot + 1i64) * 1048576i64) + raw func_raw(entry)); }
+                        } else {
+                            if (fn >= 0i64) { entry = raw func_ref(((slot + 1i64) * 1048576i64) + fn); }
+                        }
                         int64:atab = 0i64;
                         if (tab_from == slot) { atab = module.table_base[module.elem_table[seg]]; }
                         if (tab_from == slot) { fresh_tab[atab + off + k] = entry; }
@@ -5283,7 +7030,7 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                 List<int64>:dummy_tab = raw list_init::<int64>(1i64);
                 List<int64>:sink_vals = raw list_init::<int64>(1i64);
                 List<int64>:sink_tys = raw list_init::<int64>(1i64);
-                Result<int64>:started = run_func(@(mods[slot]), mods[slot].start_fn, @none, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, @sink_vals, @sink_tys, @vlo, @vhi, @tag_bank, @ex_flag, @ex_id, @ex_vals);
+                Result<int64>:started = run_func(@(mods[slot]), mods[slot].start_fn, @none, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, @sink_vals, @sink_tys, @vlo, @vhi, @heap, @hdata, @tag_bank, @ex_flag, @ex_id, @ex_vals);
                 if (started.is_error || ex_flag[0i64] != 0i64) { trapped = 1i64; }
             }
             if (keep == 0i64) {
@@ -5329,12 +7076,12 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                 if (kind == 126i64) { drop list_push(@out, string_concat("i64 ", raw bits_text_local(value))); }
                 if (kind == 125i64) { drop list_push(@out, relay float_text(value, 8i64)); }
                 if (kind == 124i64) { drop list_push(@out, relay float_text(value, 16i64)); }
-                if (kind == 112i64 || kind == 111i64 || kind == 123i64) {
+                if (raw is_ref(kind) != 0i64 || kind == 123i64) {
                     List<int64>:gv = raw list_init::<int64>(2i64);
                     List<int64>:gt = raw list_init::<int64>(2i64);
                     drop list_push(@gv, value);
                     drop list_push(@gt, kind);
-                    drop list_push(@out, relay show_line(@gv, @gt, @vlo, @vhi));
+                    drop list_push(@out, relay show_line(@gv, @gt, @vlo, @vhi, @heap));
                 }
                 continue;
             }
@@ -5362,7 +7109,7 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
             ex_flag[0i64] = 0i64;
             List<int64>:fresh_ex = relay drop_to(@ex_vals, 0i64);
             ex_vals = move(fresh_ex);
-            Result<int64>:ran = run_func(@(mods[slot]), fi, @args, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, @sink_vals, @sink_tys, @vlo, @vhi, @tag_bank, @ex_flag, @ex_id, @ex_vals);
+            Result<int64>:ran = run_func(@(mods[slot]), fi, @args, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, @sink_vals, @sink_tys, @vlo, @vhi, @heap, @hdata, @tag_bank, @ex_flag, @ex_id, @ex_vals);
             if (ran.is_error == false && ex_flag[0i64] != 0i64) { drop list_push(@out, "trap"); }
             else {
             if (ran.is_error) {
@@ -5374,8 +7121,8 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
             } else {
                 if (sig.rets == 0i64) { drop list_push(@out, "void"); }
                 else {
-                    if (sig.rets != 1i64 || sig.ret == 112i64 || sig.ret == 111i64 || sig.ret == 123i64) {
-                        drop list_push(@out, relay show_line(@sink_vals, @sink_tys, @vlo, @vhi));
+                    if (sig.rets != 1i64 || raw is_ref(sig.ret) != 0i64 || sig.ret == 123i64) {
+                        drop list_push(@out, relay show_line(@sink_vals, @sink_tys, @vlo, @vhi, @heap));
                     } else {
                         if (sig.ret == 127i64) { drop list_push(@out, string_concat("i32 ", raw bits_text_local(ran.value))); }
                         if (sig.ret == 126i64) { drop list_push(@out, string_concat("i64 ", raw bits_text_local(ran.value))); }

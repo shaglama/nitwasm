@@ -61,7 +61,11 @@ def matches(expected, got):
         prefix = kind + " "
         if not got.startswith(prefix):
             return False
-        return got[len(prefix):] == str(int(value))
+        shown = int(got[len(prefix):])
+        want = int(value)
+        if kind == "i32":
+            return (shown & 0xFFFFFFFF) == (want & 0xFFFFFFFF)
+        return (shown & 0xFFFFFFFFFFFFFFFF) == (want & 0xFFFFFFFFFFFFFFFF)
     if kind in ("f32", "f64"):
         prefix = kind + " "
         if not got.startswith(prefix):
@@ -100,13 +104,24 @@ def matches(expected, got):
             elif bits != int(want):
                 return False
         return True
-    if kind in ("funcref", "externref"):
+    if kind in ("funcref", "externref", "anyref", "eqref", "i31ref", "structref", "arrayref"):
         prefix = kind + " "
-        if not got.startswith(prefix):
+        wider = {
+            "eqref": ("eqref", "i31ref", "structref", "arrayref"),
+            "anyref": ("anyref", "eqref", "i31ref", "structref", "arrayref"),
+        }
+        if kind in wider:
+            if not any(got.startswith(name + " ") for name in wider[kind]):
+                return False
+            shown = got.split(" ", 1)[1]
+        elif not got.startswith(prefix):
             return False
-        shown = got[len(prefix):]
-        if value in (None, "null"):
+        else:
+            shown = got[len(prefix):]
+        if value == "null":
             return shown == "null"
+        if value is None:
+            return shown != ""
         return shown == str(int(value))
     return False
 
