@@ -2,6 +2,4 @@
 
 No case in `output/runs.txt` disagrees with `.tools/wasm_ref`.
 
-The float slice covers const, add, mul, div, comparisons used by the sample, sqrt, negation of zero, one conversion each way, trunc, float load and store, promote, demote, and reinterpret. min, max, ceil, floor, nearest, unsigned truncation, and the i64 float conversions are not in the recorded suite yet.
-
-Tables are not started.
+The recorded suite covers the remaining float ops in `float2.wasm`, the funcref table and element segment in `table.wasm`, and the start function in `start.wasm`. An indirect type mismatch traps, which is what Wasm 1.0 and the reference do. The full official `.wast` suite is not started.

@@ -1,8 +1,8 @@
 # WebAssembly notes
 
-Reference for this turn: `.tools/wasm_ref`, built from `wasm_ref.c`. Integer modules come from `.tools/wasm_suite`. Memory and global modules come from `.tools/wasm_mem`. The float module comes from `.tools/wasm_float`.
+Reference for this turn: `.tools/wasm_ref`, built from `wasm_ref.c`. Integer modules come from `.tools/wasm_suite`. Memory and global modules come from `.tools/wasm_mem`. The first float module comes from `.tools/wasm_float`. The remaining float module and the table module come from `.tools/wasm_more`. The start-function modules come from `.tools/wasm_start`.
 
-`output/runs.txt` has 75 cases. All 75 match the reference on exit status and printed result.
+`output/runs.txt` has 105 cases. All 105 match the reference on exit status and printed result.
 
 First gate, still matching:
 
@@ -65,8 +65,35 @@ Floats in `float.wasm`. Float results print as hex bits so the bit pattern is th
 - reinterpreting f32 1.0 as i32 prints 1065353216.
 - an immutable f32 global initialized to 1.5 prints `f32 3fc00000`.
 
+Remaining floats in `float2.wasm`:
+
+- f32 min of 1 and 2 prints `f32 3f800000`.
+- f32 min of -0 and +0 prints `f32 80000000`. f32 max of those zeros prints `f32 00000000`.
+- f32 min of the NaN `7fc00001` and 1 prints that NaN, `f32 7fc00001`.
+- f32 ceil of 1.2 prints `f32 40000000`. f32 floor of 1.2 prints `f32 3f800000`.
+- f32 nearest of 1.5 prints `f32 40000000`. nearest of 2.5 prints `f32 40000000`.
+- f32 nearest of 0.5 prints `f32 00000000`. nearest of -0.5 prints `f32 80000000`. nearest of -0.25 prints `f32 80000000`.
+- unsigned trunc of f32 3.9 prints 3. unsigned trunc of -0.5 prints 0. unsigned trunc of -1 traps. unsigned trunc of a NaN traps.
+- signed and unsigned i64 trunc of f32 3.9 both print 3. signed i64 trunc of f64 2^63 traps.
+- converting i64 -3 to f32 prints `f32 c0400000`. converting unsigned i64 -1 to f64 prints `f64 43f0000000000000`.
+- f64 min of -0 and +0 prints `f64 8000000000000000`. f64 nearest of 1.5 prints `f64 4000000000000000`.
+
+Tables in `table.wasm`. The module has one funcref table of length 3. An element segment initializes slot 0 to the function that returns 7 and slot 1 to the function that returns i64 9.
+
+- `seven` prints 7.
+- `call0` calls slot 0 through type `() -> i32` and prints 7.
+- `uninit` calls slot 2, which the element segment leaves empty. Both print `trap` and exit 6.
+- `oob` calls slot 3. Both print `trap` and exit 6.
+- `mismatch` calls slot 1 through type `() -> i32`. Wasm 1.0 traps on that type mismatch. The reference traps. Both print `trap` and exit 6.
+
+Start functions:
+
+- `start.wasm` runs a start function that sets a mutable global to 7. The export `ready` then prints 7.
+- `start_trap.wasm` has a start function that executes `unreachable`. Instantiation traps before the export runs. Both print `trap` and exit 6.
+- `bad_start.wasm` names a start function whose type is `() -> i32`. Both exit 4.
+
 No trap or refusal disagreed with the reference.
 
-Tables are still outside this gate. A step budget of 1000000 stops a runaway loop. The suite loops finish well inside that budget.
+A step budget of 1000000 stops a runaway loop. The suite loops finish well inside that budget.
 
-Compiler refusals during the build were stated rules: `limit` cannot name a binding, a 64-bit literal cannot spell 2^63, a `never fails` float helper is called with `raw`, and `failsafe` must name `CastRange` once a float-to-integer cast can raise it. None of those was a compiler bug. The port uses no `wild`. Bit patterns are built from the float value. A NaN result is stored as one quiet NaN, and the recorded float cases do not return a NaN payload.
+Compiler refusals during the build were stated rules: `limit` cannot name a binding, a 64-bit literal cannot spell 2^63, a `never fails` float helper is called with `raw`, and `failsafe` must name `CastRange` once a float-to-integer cast can raise it. None of those was a compiler bug. The port uses no `wild`. Bit patterns are built from the float value. A NaN result of an arithmetic op is stored as one quiet NaN. min, max, ceil, floor, nearest, and trunc return the operand bits when that operand is already a NaN.
