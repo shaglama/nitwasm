@@ -1333,7 +1333,7 @@ pub func:text_to_wasm = string(move string:src) {
     pass string_concat(string_from_bytes(buf.ptr, buf.len), "");
 };
 
-pub func:load_module = Module(move string:data) {
+pub func:load_module = Module(move string:data, int64:mvp) {
     int64:text = 0i64;
     if (data.len >= 4i64 && data.ptr[0i64] == 0u8 && data.ptr[1i64] == 97u8 && data.ptr[2i64] == 115u8 && data.ptr[3i64] == 109u8) {
         text = 0i64;
@@ -1344,7 +1344,7 @@ pub func:load_module = Module(move string:data) {
     }
     if (text != 0i64) {
         string:bin = relay text_to_wasm(move(data));
-        pass relay decode_module(move(bin));
+        pass relay decode_module(move(bin), mvp);
     }
-    pass relay decode_module(move(data));
+    pass relay decode_module(move(data), mvp);
 };

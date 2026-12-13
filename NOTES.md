@@ -8,13 +8,11 @@ Checked traps: `call_indirect` of a null table entry traps. `table.get` past the
 
 The 105 local cases still match the reference. The five text samples still match the `wat2wasm` binaries. The past-1.0 files still pass 6412 commands, fail 0, skip 0.
 
-The Wasm 1.0 rerun is no longer fully green. 70 of the 73 files still pass. 18475 commands passed, 5 failed, 0 skipped. The five failures are the 1.0 cases that require rejection of the features this turn adds:
+The interpreter defaults to Wasm 1.0. `--wasm1` turns that mode on, and `--post` turns it off. In Wasm 1.0 mode a type with more than one result is rejected, and a table section with more than one table is rejected. With `--post`, multiple results and multiple tables stay accepted.
 
-- `func.wast` lines 493 and 497, invalid result arity. A function with two results now instantiates.
-- `type.wast` lines 53 and 57, invalid result arity. A type with two results is now accepted.
-- `imports.wast` line 318, multiple tables. A second table is now accepted.
+`run_core.py` passes `--wasm1`. The past-1.0 run is `run_core.py --post --root` with the converted folder. Under Wasm 1.0, `func.wast` lines 493 and 497, `type.wast` lines 53 and 57, and `imports.wast` line 318 are rejected again. The same modules load with `--post`.
 
-One validator cannot both keep those five rejections and accept multi-value and multiple tables. There is no Wasm 1.0 mode flag. No compiler bug appeared. The port still uses no `wild`.
+The Wasm 1.0 rerun is green: 73 files, 18480 commands passed, 0 failed, 0 skipped. The 105 local cases still match. The five text samples still match. The past-1.0 files pass 6412 commands with `--post`. The multi-value and reference slice passes 1403 commands with `--post`. No compiler bug appeared. The port still uses no `wild`.
 
 Reference for this turn: `.tools/wasm_ref`, built from `wasm_ref.c`. Integer modules come from `.tools/wasm_suite`. Memory and global modules come from `.tools/wasm_mem`. The first float module comes from `.tools/wasm_float`. The remaining float module and the table module come from `.tools/wasm_more`. The start-function modules come from `.tools/wasm_start`.
 

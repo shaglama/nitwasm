@@ -3742,7 +3742,7 @@ func:show_line = string(List<int64>->:vals, List<int64>->:tys) {
     pass move(line);
 };
 
-pub func:run_store = List<string>(string:script) {
+pub func:run_store = List<string>(string:script, int64:mvp) {
     List<string>:out = raw list_init::<string>(4i64);
     List<Module>:mods = raw list_init::<Module>(4i64);
     List<string>:paths = raw list_init::<string>(4i64);
@@ -3793,7 +3793,7 @@ pub func:run_store = List<string>(string:script) {
             Result<string>:got = read_file(cpath);
             if (got.is_error) { fail BadWasm; }
             string:data = move(got.value);
-            Result<Module>:decoded = load_module(move(data));
+            Result<Module>:decoded = load_module(move(data), mvp);
             if (decoded.is_error) {
                 if (keep != 0i64) { fail BadWasm; }
                 drop list_push(@out, "bad");

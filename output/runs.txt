@@ -270,3 +270,29 @@ imports line 318 got ok
 type line 53 assert_invalid exit 0
 type line 57 assert_invalid exit 0
 The other 70 Wasm 1.0 files passed, including unreached-invalid 111, unwind 49, and elem 31.
+
+Wasm 1.0 mode rerun. Default mode is Wasm 1.0. run_core.py passes --wasm1. Past-1.0 and the slice run with --post.
+func --wasm1 pass 120 fail 0 skipped 0
+type --wasm1 pass 4 fail 0 skipped 0
+imports --wasm1 pass 109 fail 0 skipped 0
+func.wast lines 493 and 497 rejected
+type.wast lines 53 and 57 rejected
+imports.wast line 318 rejected
+The same five modules load with --post.
+Wasm 1.0 files: 73
+Wasm 1.0 files passed: 73
+Wasm 1.0 files failed: 0
+Wasm 1.0 commands passed: 18480
+Wasm 1.0 commands failed: 0
+Wasm 1.0 commands skipped: 0
+local cases: 105
+local matches: 105
+local differences: 0
+valid text cases: 5
+valid text failures: 0
+past-1.0 --post commands passed: 6412
+past-1.0 --post commands failed: 0
+past-1.0 --post commands skipped: 0
+slice --post commands passed: 1403
+slice --post commands failed: 0
+slice --post commands skipped: 0

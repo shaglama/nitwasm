@@ -12,6 +12,12 @@ from pathlib import Path
 ROOT = Path(".")
 WASM = ROOT / "wasm"
 WAT2WASM = ROOT / ".tools/bin/wat2wasm"
+# Wasm 1.0 is the default. The past-1.0 runner passes --post and turns that mode off.
+MODE = "--wasm1"
+
+
+def wasm_cmd(*args):
+    return [str(WASM), MODE, *args]
 CORE = ROOT / ".tools/wasm-core"
 FILES = [
     "i32", "i64", "conversions", "local_get", "local_set", "local_tee",
@@ -119,16 +125,16 @@ def run_script(module, lines, pair=None):
         handle.write("\n".join(lines) + ("\n" if lines else ""))
         script = handle.name
     if pair:
-        cmd = [str(WASM), "--pair", str(pair), str(module), script]
+        cmd = wasm_cmd("--pair", str(pair), str(module), script)
     else:
-        cmd = [str(WASM), "--script", str(module), script]
+        cmd = wasm_cmd("--script", str(module), script)
     proc = subprocess.run(cmd, capture_output=True, text=True)
     Path(script).unlink(missing_ok=True)
     return proc.returncode, proc.stdout.splitlines(), proc.stderr
 
 
 def instantiate(module):
-    proc = subprocess.run([str(WASM), "--script", str(module), "/dev/null"], capture_output=True, text=True)
+    proc = subprocess.run(wasm_cmd("--script", str(module), "/dev/null"), capture_output=True, text=True)
     return proc.returncode
 
 
@@ -216,7 +222,7 @@ def run_store_file(name, commands):
         notes.append(f"line {cmd['line']} unhandled {kind}")
     script = Path("/tmp/wasm-store-script.txt")
     script.write_text("\n".join(lines) + "\n")
-    proc = subprocess.run([str(WASM), "--store", str(script)], capture_output=True, text=True)
+    proc = subprocess.run(wasm_cmd("--store", str(script)), capture_output=True, text=True)
     out = proc.stdout.splitlines()
     if proc.returncode != 0 or len(out) != len(checks):
         failed += len(checks)
@@ -311,7 +317,7 @@ def run_file(name):
                 script = Path("/tmp/wasm-share-script.txt")
                 script.write_text("\n".join(share) + "\n")
                 proc = subprocess.run(
-                    [str(WASM), "--share", str(pair_host), str(script)],
+                    wasm_cmd("--share", str(pair_host), str(script)),
                     capture_output=True,
                     text=True,
                 )
@@ -400,7 +406,20 @@ def run_file(name):
 
 
 def main():
-    only = sys.argv[1:] or FILES
+    global MODE, CORE
+    args = sys.argv[1:]
+    if args and args[0] == "--post":
+        MODE = "--post"
+        args = args[1:]
+    elif args and args[0] == "--wasm1":
+        MODE = "--wasm1"
+        args = args[1:]
+    if args and args[0] == "--root":
+        if len(args) < 2:
+            raise SystemExit("run_core.py --root needs a folder")
+        CORE = Path(args[1])
+        args = args[2:]
+    only = args or FILES
     for name in only:
         passed, failed, skipped, notes = run_file(name)
         status = "pass" if failed == 0 else "fail"

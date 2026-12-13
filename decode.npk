@@ -227,7 +227,7 @@ pub func:is_val = int64(int64:vt) never fails {
     pass 0i64;
 };
 
-func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:types, List<int64>->:param_ty, List<int64>->:type_at, List<int64>->:ret_ty, List<int64>->:ret_at) {
+func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:types, List<int64>->:param_ty, List<int64>->:type_at, List<int64>->:ret_ty, List<int64>->:ret_at, int64:mvp) {
     int64:count = relay read_u32(data, at);
     int64:i = 0i64;
     while (i < count) decreases count - i {
@@ -246,6 +246,7 @@ func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:type
         }
         int64:rets = relay read_u32(data, at);
         if (rets > 16i64) { fail BadWasm; }
+        if (mvp != 0i64 && rets > 1i64) { fail BadWasm; }
         drop list_push(ret_at, ret_ty.count);
         int64:ret = 0i64 - 1i64;
         int64:r = 0i64;
@@ -380,7 +381,7 @@ func:host_f64 = int64() never fails {
     pass 4649074691427585229i64;
 };
 
-pub func:decode_module = Module(move string:data) {
+pub func:decode_module = Module(move string:data, int64:mvp) {
     if (data.len < 8i64) { fail BadWasm; }
     if (data.ptr[0i64] != 0u8) { fail BadWasm; }
     if (data.ptr[1i64] != 97u8) { fail BadWasm; }
@@ -477,7 +478,7 @@ pub func:decode_module = Module(move string:data) {
         } else {
             if (id == 1u8) {
                 if (seen_type != 0i64) { fail BadWasm; }
-                relay read_types(data, @at, stop, @types, @param_ty, @type_at, @ret_ty, @ret_at);
+                relay read_types(data, @at, stop, @types, @param_ty, @type_at, @ret_ty, @ret_at, mvp);
                 seen_type = 1i64;
             } else {
                 if (id == 2u8) {
@@ -637,6 +638,7 @@ pub func:decode_module = Module(move string:data) {
                     if (seen_table != 0i64 || import_table != 0i64) { fail BadWasm; }
                     int64:count = relay read_u32(data, @at);
                     if (count < 1i64 || count > 16i64) { fail BadWasm; }
+                    if (mvp != 0i64 && count > 1i64) { fail BadWasm; }
                     int64:ti = 0i64;
                     int64:base = 0i64;
                     while (ti < count) decreases count - ti {
