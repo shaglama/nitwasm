@@ -2,7 +2,7 @@
 
 ## The reproducers: `repro.py`
 
-`tests/repro/` holds one small module per confirmed review finding. They come from the December 2026 review by Claude (management, Duet, Muse), Gemini, Codex and SubQ Savant. Each file is named by its finding number (`NN-…`); files named `c-…` are controls the interpreter already gets right. A refusal is always judged by `--store`'s `try`: simple mode also prints "bad wasm" for an export it can't call.
+`tests/repro/` holds one small module per confirmed review finding. They come from the December 2026 review by Claude (management and Duet), Meta's Muse, Gemini, Codex and SubQ Savant. Each file is named by its finding number (`NN-…`); files named `c-…` are controls the interpreter already gets right. A refusal is always judged by `--store`'s `try`: simple mode also prints "bad wasm" for an export it can't call.
 
     python3 -I tests/repro.py path/to/wasm [--heavy]
 
