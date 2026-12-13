@@ -900,9 +900,10 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                             int64:base = type_at[ty];
                             if (raw same_text(field, "print") && (sig.params != 0i64 || sig.rets != 0i64)) { link_bad = 1i64; }
                             if (raw same_text(field, "print_i32") && (sig.params != 1i64 || sig.rets != 0i64 || param_ty[base] != 127i64)) { link_bad = 1i64; }
+                            if (raw same_text(field, "print_i64") && (sig.params != 1i64 || sig.rets != 0i64 || param_ty[base] != 126i64)) { link_bad = 1i64; }
                             if (raw same_text(field, "print_f32") && (sig.params != 1i64 || sig.rets != 0i64 || param_ty[base] != 125i64)) { link_bad = 1i64; }
                             if (raw same_text(field, "print_f64") && (sig.params != 1i64 || sig.rets != 0i64 || param_ty[base] != 124i64)) { link_bad = 1i64; }
-                            if (raw same_text(field, "print") == false && raw same_text(field, "print_i32") == false && raw same_text(field, "print_f32") == false && raw same_text(field, "print_f64") == false && raw same_text(field, "print_i32_f32") == false && raw same_text(field, "print_f64_f64") == false) { link_bad = 1i64; }
+                            if (raw same_text(field, "print") == false && raw same_text(field, "print_i32") == false && raw same_text(field, "print_i64") == false && raw same_text(field, "print_f32") == false && raw same_text(field, "print_f64") == false && raw same_text(field, "print_i32_f32") == false && raw same_text(field, "print_f64_f64") == false) { link_bad = 1i64; }
                             drop list_push(@import_mod, string_concat(mod_name, ""));
                             drop list_push(@import_kind, 0i64);
                             drop list_push(@import_ty, ty);
@@ -913,7 +914,6 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                             drop list_push(@import_field, move(field));
                         } else {
                             if (kind == 1u8) {
-                                if (import_table != 0i64 || has_table != 0i64) { fail BadWasm; }
                                 int64:elemty = relay read_val(data, @at, mvp, types.count);
                                 if (raw is_ref_ty(elemty) == 0i64) { fail BadWasm; }
                                 uint8:iflagb = relay byte_at(data, at);
@@ -928,13 +928,17 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                     if (imax < imin) { fail BadWasm; }
                                     ihas = 1i64;
                                 }
-                                import_table = 1i64;
+                                import_table = import_table + 1i64;
                                 has_table = 1i64;
+                                int64:first_tab = 0i64;
+                                if (import_table == 1i64) { first_tab = 1i64; }
                                 drop list_push(@table_base, 0i64);
                                 drop list_push(@table_elem, elemty);
                                 drop list_push(@table_init_at, 0i64);
                                 drop list_push(@table_init_len, 0i64);
-                                drop list_push(@table_lo, imin);
+                                int64:contrib = imin;
+                                if (known != 0i64) { contrib = 10i64; }
+                                drop list_push(@table_lo, contrib);
                                 drop list_push(@table_hi, imax);
                                 drop list_push(@table_has, ihas);
                                 drop list_push(@import_mod, string_concat(mod_name, ""));
@@ -946,15 +950,18 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                 drop list_push(@import_has_max, ihas);
                                 drop list_push(@import_field, string_concat(field, ""));
                                 if (known == 0i64) {
-                                    foreign_table = 1i64;
-                                    foreign_min = imin;
-                                    table_min = imin;
-                                    table_max = imax;
-                                    table_has_max = ihas;
+                                    if (foreign_table == 0i64) { foreign_table = 1i64; foreign_min = imin; }
+                                    if (first_tab != 0i64) {
+                                        table_min = imin;
+                                        table_max = imax;
+                                        table_has_max = ihas;
+                                    }
                                 } else {
-                                    table_min = 10i64;
-                                    table_max = 20i64;
-                                    table_has_max = 1i64;
+                                    if (first_tab != 0i64) {
+                                        table_min = 10i64;
+                                        table_max = 20i64;
+                                        table_has_max = 1i64;
+                                    }
                                     if (raw same_text(field, "table") == false) { link_bad = 1i64; }
                                     if (imin > 10i64) { link_bad = 1i64; }
                                     if (ihas != 0i64 && 20i64 > imax) { link_bad = 1i64; }
@@ -998,10 +1005,11 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                         if (mut > 1u8) { fail BadWasm; }
                                         int64:imm = 0i64;
                                         if (raw same_text(field, "global_i32") && vt == 127i64) { imm = 666i64; }
+                                        if (raw same_text(field, "global_i64") && vt == 126i64) { imm = 666i64; }
                                         if (raw same_text(field, "global_f32") && vt == 125i64) { imm = raw host_f32(); }
                                         if (raw same_text(field, "global_f64") && vt == 124i64) { imm = raw host_f64(); }
                                         if (known == 0i64) { link_bad = 1i64; }
-                                        if (raw same_text(field, "global_i32") == false && raw same_text(field, "global_f32") == false && raw same_text(field, "global_f64") == false) { link_bad = 1i64; }
+                                        if (raw same_text(field, "global_i32") == false && raw same_text(field, "global_i64") == false && raw same_text(field, "global_f32") == false && raw same_text(field, "global_f64") == false) { link_bad = 1i64; }
                                         if (mut != 0u8) { link_bad = 1i64; }
                                         drop list_push(@import_mod, string_concat(mod_name, ""));
                                         drop list_push(@import_kind, 3i64);
@@ -1478,6 +1486,17 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
     if (funcs.count > import_n && seen_code == 0i64) { fail BadWasm; }
     if (seen_code != 0i64 && code_at.count != funcs.count - import_n) { fail BadWasm; }
     if (data_count >= 0i64 && seen_data == 0i64 && data_count != 0i64) { fail BadWasm; }
+    // Table bases are the prefix sums of the table sizes: table t starts
+    // after every table before it, imported or defined. (With several
+    // table imports the sections above cannot know the running base, so
+    // it is settled here, once, from table_lo.)
+    int64:tb_run = 0i64;
+    int64:tb_i = 0i64;
+    while (tb_i < table_base.count) decreases table_base.count - tb_i {
+        table_base[tb_i] = tb_run;
+        tb_run = tb_run + table_lo[tb_i];
+        tb_i = tb_i + 1i64;
+    }
     pass Module{
         types: move(types),
         funcs: move(funcs),
