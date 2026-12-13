@@ -75,6 +75,8 @@ out = []
 for f, fed, mode, ex, exp in rows:
     exp = OVERRIDES.get((fed, mode, ex), exp)
     out.append((f, fed, mode, ex, exp))
+    if fed.startswith('34-wasm1-') and fed not in WASM1:
+        WASM1[fed] = 'refuse'                                 # post-1.0 features: refused under --wasm1
     if fed in WASM1:
         out.append((f, fed, '--wasm1', ex, OVERRIDES.get((fed, '--wasm1', ex), WASM1[fed] or exp)))
 with open(os.path.join(R, 'expected.tsv'), 'w') as w:

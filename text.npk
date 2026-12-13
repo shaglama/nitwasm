@@ -176,7 +176,7 @@ func:number = int64(Text->:t) {
     int64:base = 10i64;
     if (relay peek(t) == 48u8 && (<-t).at + 1i64 < (<-t).src.len) {
         uint8:x = (<-t).src.ptr[(<-t).at + 1i64];
-        if (x == 120u8 || x == 88u8) {
+        if (x == 120u8) {
             discard(relay take(t));
             discard(relay take(t));
             base = 16i64;
@@ -224,6 +224,71 @@ func:number = int64(Text->:t) {
     if (sign < 0i64) { pass 0i64 - value; }
     pass value;
 };
+func:unumber_nospace = int64(Text->:t) {
+    if ((<-t).at >= (<-t).src.len) { fail BadWasm; }
+    int64:base = 10i64;
+    if (relay peek(t) == 48u8 && (<-t).at + 1i64 < (<-t).src.len) {
+        uint8:x = (<-t).src.ptr[(<-t).at + 1i64];
+        if (x == 120u8) {
+            discard(relay take(t));
+            discard(relay take(t));
+            base = 16i64;
+        }
+    }
+    int64:value = 0i64;
+    int64:digits = 0i64;
+    while ((<-t).at < (<-t).src.len) decreases (<-t).src.len - (<-t).at {
+        uint8:d = relay peek(t);
+        if (d == 95u8) {
+            if (digits == 0i64) { fail BadWasm; }
+            discard(relay take(t));
+            if ((<-t).at >= (<-t).src.len) { fail BadWasm; }
+            Result<int64>:after = digit(relay peek(t));
+            if (after.is_error) { fail BadWasm; }
+            if (after.value >= base) { fail BadWasm; }
+        } else {
+            Result<int64>:got = digit(d);
+            if (got.is_error) { break; }
+            if (got.value >= base) { break; }
+            if (value > (4294967295i64 - got.value) / base) { fail BadWasm; }
+            value = value * base + got.value;
+            digits = digits + 1i64;
+            discard(relay take(t));
+        }
+    }
+    if (digits == 0i64) { fail BadWasm; }
+    if ((<-t).at < (<-t).src.len && relay idchar(relay peek(t))) { fail BadWasm; }
+    pass value;
+};
+
+func:unumber = int64(Text->:t) {
+    relay skip(t);
+    pass relay unumber_nospace(t);
+};
+
+func:number_i32 = int64(Text->:t) {
+    relay skip(t);
+    int64:sign = 1i64;
+    int64:has_sign = 0i64;
+    uint8:c = relay peek(t);
+    if (c == 43u8 || c == 45u8) {
+        discard(relay take(t));
+        has_sign = 1i64;
+        if (c == 45u8) { sign = 0i64 - 1i64; }
+    }
+    int64:value = relay unumber_nospace(t);
+    if (has_sign != 0i64) {
+        if (sign < 0i64) {
+            if (value > 2147483648i64) { fail BadWasm; }
+            pass 0i64 - value;
+        }
+        if (value > 2147483647i64) { fail BadWasm; }
+        pass value;
+    }
+    if (value >= 2147483648i64) { pass value - 4294967296i64; }
+    pass value;
+};
+
 
 func:index_of = int64(List<string>->:names, string:want) {
     int64:i = 0i64;
@@ -240,9 +305,7 @@ func:read_index = int64(Text->:t, List<string>->:names) {
         string:name = relay word(t);
         pass relay index_of(names, name);
     }
-    int64:n = relay number(t);
-    if (n < 0i64) { fail BadWasm; }
-    pass n;
+    pass relay unumber(t);
 };
 
 func:valtype = int64(string:name) {
@@ -286,7 +349,7 @@ func:label_depth = int64(Text->:t, List<string>->:labels) {
         }
         fail BadWasm;
     }
-    int64:n = relay number(t);
+    int64:n = relay unumber(t);
     if (n < 0i64 || n >= (<-labels).count) { fail BadWasm; }
     pass n;
 };
@@ -295,26 +358,23 @@ func:memarg = NIL(Text->:t, List<uint8>->:out, int64:natural) {
     int64:align = natural;
     int64:offset = 0i64;
     relay skip(t);
-    while (relay peek(t) == 97u8 || relay peek(t) == 111u8) unbounded {
-        string:key = relay word(t);
-        relay expect(t, 61u8);
-        int64:n = relay number(t);
-        if (n < 0i64) { fail BadWasm; }
-        if (raw key.eq("align")) {
-            align = 0i64;
-            int64:bit = 1i64;
-            int64:want = n;
-            while (want > 1i64) decreases want {
-                if ((want & 1i64) != 0i64) { fail BadWasm; }
-                want = want >> 1i64;
-                bit = bit + 1i64;
-            }
-            if (n == 0i64) { fail BadWasm; }
-            align = bit - 1i64;
-        } else {
-            if (raw key.eq("offset") == false) { fail BadWasm; }
-            offset = n;
+    if ((<-t).at + 7i64 <= (<-t).src.len && (<-t).src.ptr[(<-t).at] == 111u8 && (<-t).src.ptr[(<-t).at + 1i64] == 102u8 && (<-t).src.ptr[(<-t).at + 2i64] == 102u8 && (<-t).src.ptr[(<-t).at + 3i64] == 115u8 && (<-t).src.ptr[(<-t).at + 4i64] == 101u8 && (<-t).src.ptr[(<-t).at + 5i64] == 116u8 && (<-t).src.ptr[(<-t).at + 6i64] == 61u8) {
+        (<-t).at = (<-t).at + 7i64;
+        offset = relay unumber_nospace(t);
+        relay skip(t);
+    }
+    if ((<-t).at + 6i64 <= (<-t).src.len && (<-t).src.ptr[(<-t).at] == 97u8 && (<-t).src.ptr[(<-t).at + 1i64] == 108u8 && (<-t).src.ptr[(<-t).at + 2i64] == 105u8 && (<-t).src.ptr[(<-t).at + 3i64] == 103u8 && (<-t).src.ptr[(<-t).at + 4i64] == 110u8 && (<-t).src.ptr[(<-t).at + 5i64] == 61u8) {
+        (<-t).at = (<-t).at + 6i64;
+        int64:n = relay unumber_nospace(t);
+        if (n == 0i64) { fail BadWasm; }
+        int64:bit = 1i64;
+        int64:want = n;
+        while (want > 1i64) decreases want {
+            if ((want & 1i64) != 0i64) { fail BadWasm; }
+            want = want >> 1i64;
+            bit = bit + 1i64;
         }
+        align = bit - 1i64;
         relay skip(t);
     }
     relay put_u32(out, align);
@@ -429,8 +489,8 @@ func:opcode_of = int64(string:name) {
 };
 
 func:natural_align = int64(int64:op) {
-    if (op == 40i64 || op == 54i64 || op == 42i64 || op == 56i64) { pass 2i64; }
-    if (op == 41i64 || op == 55i64 || op == 43i64 || op == 57i64 || op == 52i64 || op == 53i64 || op == 62i64) { pass 3i64; }
+    if (op == 40i64 || op == 54i64 || op == 42i64 || op == 56i64 || op == 52i64 || op == 53i64 || op == 62i64) { pass 2i64; }
+    if (op == 41i64 || op == 55i64 || op == 43i64 || op == 57i64) { pass 3i64; }
     if (op == 46i64 || op == 47i64 || op == 50i64 || op == 51i64 || op == 59i64 || op == 61i64) { pass 1i64; }
     pass 0i64;
 };
@@ -453,27 +513,33 @@ func:parse_folded = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List
         }
         relay expect(t, 41u8);
         List<string>:cut = relay drop_label(labels);
-        discard(cut.count);
+        (<-labels) = move(cut);
         drop list_push(out, 11u8);
         pass NIL;
     }
     if (raw name.eq("if")) {
-        drop list_push(out, 4u8);
         string:lab = "";
         relay skip(t);
         if (relay peek(t) == 36u8) { lab = relay word(t); }
-        relay blocktype(t, out);
+        List<uint8>:bt = raw list_init::<uint8>(2i64);
+        relay blocktype(t, @bt);
         relay skip(t);
-        if (relay see(t, 40u8)) {
+        while (relay see(t, 40u8)) unbounded {
             int64:saved = (<-t).at;
             discard(relay take(t));
             relay skip(t);
             string:head = "";
             if (relay peek(t) != 41u8) { head = relay word(t); }
             (<-t).at = saved;
-            if (raw head.eq("then") == false && raw head.eq("else") == false) {
-                relay parse_folded(t, out, locals, funcs, labels, depth + 1i64);
-            }
+            if (raw head.eq("then") || raw head.eq("else")) { break; }
+            relay parse_folded(t, out, locals, funcs, labels, depth + 1i64);
+            relay skip(t);
+        }
+        drop list_push(out, 4u8);
+        int64:bti = 0i64;
+        while (bti < bt.count) decreases bt.count - bti {
+            drop list_push(out, bt[bti]);
+            bti = bti + 1i64;
         }
         drop list_push(labels, string_concat(lab, ""));
         relay skip(t);
@@ -502,7 +568,7 @@ func:parse_folded = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List
             }
         }
         List<string>:cut = relay drop_label(labels);
-        discard(cut.count);
+        (<-labels) = move(cut);
         drop list_push(out, 11u8);
         relay expect(t, 41u8);
         pass NIL;
@@ -520,11 +586,10 @@ func:parse_folded = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List
     relay skip(t);
     if (op == 32i64 || op == 33i64 || op == 34i64) { relay put_u32(@imm, relay read_index(t, locals)); }
     if (op == 35i64 || op == 36i64) {
-        int64:gi = relay number(t);
-        if (gi < 0i64) { fail BadWasm; }
-        relay put_u32(@imm, gi);
+        relay put_u32(@imm, relay unumber(t));
     }
-    if (op == 65i64 || op == 66i64) { relay put_i64(@imm, relay number(t)); }
+    if (op == 65i64) { relay put_i64(@imm, relay number_i32(t)); }
+    if (op == 66i64) { relay put_i64(@imm, relay number(t)); }
     if (op >= 40i64 && op <= 62i64) { relay memarg(t, @imm, relay natural_align(op)); }
     if (op == 63i64 || op == 64i64) { drop list_push(@imm, 0u8); }
     if (op == 16i64) { relay put_u32(@imm, relay read_index(t, funcs)); }
@@ -536,10 +601,10 @@ func:parse_folded = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List
             discard(relay take(t));
             string:tw = relay word(t);
             if (raw tw.eq("type") == false) { fail BadWasm; }
-            ty = relay number(t);
+            ty = relay unumber(t);
             relay expect(t, 41u8);
         } else {
-            ty = relay number(t);
+            fail BadWasm;
         }
         relay put_u32(@imm, ty);
         drop list_push(@imm, 0u8);
@@ -594,7 +659,7 @@ func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<s
         drop list_push(out, 11u8);
         if ((<-labels).count < 2i64) { fail BadWasm; }
         List<string>:cut = relay drop_label(labels);
-        discard(cut.count);
+        (<-labels) = move(cut);
         pass NIL;
     }
     if (raw name.eq("br") || raw name.eq("br_if")) {
@@ -608,10 +673,9 @@ func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<s
         drop list_push(out, 14u8);
         List<int64>:targets = raw list_init::<int64>(2i64);
         relay skip(t);
-        while (relay peek(t) != 41u8 && relay peek(t) != 0u8 && relay idchar(relay peek(t))) unbounded {
+        while (relay peek(t) == 36u8 || (relay peek(t) >= 48u8 && relay peek(t) <= 57u8)) unbounded {
             drop list_push(@targets, relay label_depth(t, labels));
             relay skip(t);
-            if ((<-t).at < (<-t).src.len && relay peek(t) == 40u8) { break; }
         }
         if (targets.count < 1i64) { fail BadWasm; }
         relay put_u32(out, targets.count - 1i64);
@@ -640,10 +704,10 @@ func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<s
             discard(relay take(t));
             string:tw = relay word(t);
             if (raw tw.eq("type") == false) { fail BadWasm; }
-            ty = relay number(t);
+            ty = relay unumber(t);
             relay expect(t, 41u8);
         } else {
-            ty = relay read_index(t, funcs);
+            fail BadWasm;
         }
         relay put_u32(out, ty);
         drop list_push(out, 0u8);
@@ -657,9 +721,7 @@ func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<s
         pass NIL;
     }
     if (op == 35i64 || op == 36i64) {
-        int64:gi = relay number(t);
-        if (gi < 0i64) { fail BadWasm; }
-        relay put_u32(out, gi);
+        relay put_u32(out, relay unumber(t));
         pass NIL;
     }
     if (op >= 40i64 && op <= 62i64) {
@@ -671,7 +733,7 @@ func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<s
         pass NIL;
     }
     if (op == 65i64) {
-        int64:n = relay number(t);
+        int64:n = relay number_i32(t);
         relay put_i64(out, n);
         pass NIL;
     }
@@ -699,6 +761,7 @@ func:read_string = string(Text->:t) {
     List<uint8>:bytes = raw list_init::<uint8>(4i64);
     while ((<-t).at < (<-t).src.len && relay peek(t) != 34u8) decreases (<-t).src.len - (<-t).at {
         uint8:c = relay take(t);
+        if (c < 32u8 || c == 127u8) { fail BadWasm; }
         if (c == 92u8) {
             uint8:e = relay take(t);
             if (e == 110u8) { c = 10u8; }
@@ -773,6 +836,21 @@ func:add_type = int64(List<int64>->:params, List<int64>->:rets, List<int64>->:pt
     }
     pass (<-pstart).count - 1i64;
 };
+func:append_type = int64(List<int64>->:params, List<int64>->:rets, List<int64>->:pt, List<int64>->:rt, List<int64>->:pstart, List<int64>->:rstart) {
+    drop list_push(pstart, (<-pt).count);
+    drop list_push(rstart, (<-rt).count);
+    int64:p = 0i64;
+    while (p < (<-params).count) decreases (<-params).count - p {
+        drop list_push(pt, (<-params)[p]);
+        p = p + 1i64;
+    }
+    int64:r = 0i64;
+    while (r < (<-rets).count) decreases (<-rets).count - r {
+        drop list_push(rt, (<-rets)[r]);
+        r = r + 1i64;
+    }
+    pass (<-pstart).count - 1i64;
+};
 
 func:section = NIL(List<uint8>->:out, uint8:id, List<uint8>->:body) {
     if ((<-body).count == 0i64) { pass NIL; }
@@ -786,7 +864,7 @@ func:section = NIL(List<uint8>->:out, uint8:id, List<uint8>->:body) {
     pass NIL;
 };
 
-pub func:text_to_wasm = string(move string:src) {
+func:text_to_wasm_mode = string(move string:src, int64:mvp) {
     Text:t = Text{ src: move(src), at: 0i64 };
     relay skip(@t);
     int64:wrapped = 0i64;
@@ -830,11 +908,13 @@ pub func:text_to_wasm = string(move string:src) {
     List<uint8>:globals = raw list_init::<uint8>(4i64);
     int64:global_n = 0i64;
 
+    int64:closed = 0i64;
     while (t.at < t.src.len) decreases t.src.len - t.at {
         relay skip(@t);
         if (t.at >= t.src.len) { break; }
         if (wrapped != 0i64 && relay peek(@t) == 41u8) {
             discard(relay take(@t));
+            closed = 1i64;
             break;
         }
         relay expect(@t, 40u8);
@@ -856,10 +936,15 @@ pub func:text_to_wasm = string(move string:src) {
                     if (phase > 1i64) { fail BadWasm; }
                     phase = 1i64;
                     relay skip(@t);
-                    if (relay peek(@t) == 36u8) { discard(relay word(@t)); }
-                    while (relay see(@t, 41u8) == false) unbounded {
+                    if (relay peek(@t) == 36u8) {
+                        discard(relay word(@t));
                         string:ty = relay word(@t);
                         drop list_push(@params, relay valtype(ty));
+                    } else {
+                        while (relay see(@t, 41u8) == false) unbounded {
+                            string:ty = relay word(@t);
+                            drop list_push(@params, relay valtype(ty));
+                        }
                     }
                 } else {
                     if (raw pw.eq("result") == false) { fail BadWasm; }
@@ -875,7 +960,7 @@ pub func:text_to_wasm = string(move string:src) {
             relay expect(@t, 41u8);
             relay expect(@t, 41u8);
             drop list_push(@type_names, string_concat(tn, ""));
-            discard(relay add_type(@params, @rets, @pt, @rt, @pstart, @rstart));
+            discard(relay append_type(@params, @rets, @pt, @rt, @pstart, @rstart));
         } else {
         if (raw field.eq("memory")) {
             if (has_mem != 0i64) { fail BadWasm; }
@@ -892,10 +977,10 @@ pub func:text_to_wasm = string(move string:src) {
                 drop list_push(@export_kind, 2i64);
                 drop list_push(@export_idx, 0i64);
             }
-            mem_min = relay number(@t);
+            mem_min = relay unumber(@t);
             relay skip(@t);
             if (relay peek(@t) != 41u8) {
-                mem_max = relay number(@t);
+                mem_max = relay unumber(@t);
                 mem_has_max = 1i64;
             }
             relay expect(@t, 41u8);
@@ -905,10 +990,10 @@ pub func:text_to_wasm = string(move string:src) {
             if (has_table != 0i64) { fail BadWasm; }
             relay skip(@t);
             if (relay peek(@t) == 36u8) { discard(relay word(@t)); }
-            table_min = relay number(@t);
+            table_min = relay unumber(@t);
             relay skip(@t);
             if (relay peek(@t) != 41u8 && relay peek(@t) != 102u8) {
-                table_max = relay number(@t);
+                table_max = relay unumber(@t);
                 table_has_max = 1i64;
             }
             string:ety = relay word(@t);
@@ -940,7 +1025,7 @@ pub func:text_to_wasm = string(move string:src) {
             drop list_push(@globals, mut =>! uint8);
             if (vt == 127i64 && raw cw.eq("i32.const")) {
                 drop list_push(@globals, 65u8);
-                relay put_i64(@globals, relay number(@t));
+                relay put_i64(@globals, relay number_i32(@t));
             } else {
                 if (vt == 126i64 && raw cw.eq("i64.const")) {
                     drop list_push(@globals, 66u8);
@@ -968,7 +1053,7 @@ pub func:text_to_wasm = string(move string:src) {
                     }
                 }
             }
-            int64:idx = relay number(@t);
+            int64:idx = relay unumber(@t);
             if (relay peek(@t) == 36u8) {
                 if (kind != 0i64) { fail BadWasm; }
                 idx = relay read_index(@t, @func_names);
@@ -980,6 +1065,7 @@ pub func:text_to_wasm = string(move string:src) {
             drop list_push(@export_idx, idx);
         } else {
         if (raw field.eq("start")) {
+            if (has_start != 0i64) { fail BadWasm; }
             start_fn = relay read_index(@t, @func_names);
             relay expect(@t, 41u8);
             has_start = 1i64;
@@ -991,10 +1077,10 @@ pub func:text_to_wasm = string(move string:src) {
                 discard(relay take(@t));
                 string:ow = relay word(@t);
                 if (raw ow.eq("i32.const") == false) { fail BadWasm; }
-                off = relay number(@t);
+                off = relay number_i32(@t);
                 relay expect(@t, 41u8);
             } else {
-                off = relay number(@t);
+                fail BadWasm;
             }
             drop list_push(@elems, 0u8);
             drop list_push(@elems, 65u8);
@@ -1015,19 +1101,26 @@ pub func:text_to_wasm = string(move string:src) {
         } else {
         if (raw field.eq("data")) {
             relay skip(@t);
+            int64:has_off = 0i64;
             int64:off = 0i64;
             if (relay see(@t, 40u8)) {
                 discard(relay take(@t));
                 string:ow = relay word(@t);
                 if (raw ow.eq("i32.const") == false) { fail BadWasm; }
-                off = relay number(@t);
+                off = relay number_i32(@t);
                 relay expect(@t, 41u8);
+                has_off = 1i64;
             }
             string:payload = relay read_string(@t);
-            drop list_push(@datas, 0u8);
-            drop list_push(@datas, 65u8);
-            relay put_i64(@datas, off);
-            drop list_push(@datas, 11u8);
+            if (has_off != 0i64) {
+                drop list_push(@datas, 0u8);
+                drop list_push(@datas, 65u8);
+                relay put_i64(@datas, off);
+                drop list_push(@datas, 11u8);
+            } else {
+                if (mvp != 0i64) { fail BadWasm; }
+                drop list_push(@datas, 1u8);
+            }
             relay put_u32(@datas, payload.len);
             int64:bi = 0i64;
             while (bi < payload.len) decreases payload.len - bi {
@@ -1062,7 +1155,7 @@ pub func:text_to_wasm = string(move string:src) {
                 } else {
                 if (raw iw.eq("type")) {
                     if (phase > 0i64) { fail BadWasm; }
-                    used_type = relay number(@t);
+                    used_type = relay unumber(@t);
                     relay expect(@t, 41u8);
                 } else {
                 if (raw iw.eq("param")) {
@@ -1098,7 +1191,7 @@ pub func:text_to_wasm = string(move string:src) {
                     relay expect(@t, 41u8);
                 } else {
                 if (raw iw.eq("local")) {
-                    if (phase > 2i64) { fail BadWasm; }
+                    if (phase > 3i64) { fail BadWasm; }
                     phase = 3i64;
                     relay skip(@t);
                     if (relay peek(@t) == 36u8) {
@@ -1132,6 +1225,25 @@ pub func:text_to_wasm = string(move string:src) {
             int64:tyi = used_type;
             if (tyi < 0i64) {
                 tyi = relay add_type(@params, @rets, @pt, @rt, @pstart, @rstart);
+            } else {
+                if (tyi >= pstart.count) { fail BadWasm; }
+                if (params.count > 0i64 || rets.count > 0i64) {
+                    int64:epn = pt.count - pstart[tyi];
+                    if (tyi + 1i64 < pstart.count) { epn = pstart[tyi + 1i64] - pstart[tyi]; }
+                    int64:ern = rt.count - rstart[tyi];
+                    if (tyi + 1i64 < rstart.count) { ern = rstart[tyi + 1i64] - rstart[tyi]; }
+                    if (epn != params.count || ern != rets.count) { fail BadWasm; }
+                    int64:ck = 0i64;
+                    while (ck < epn) decreases epn - ck {
+                        if (pt[pstart[tyi] + ck] != params[ck]) { fail BadWasm; }
+                        ck = ck + 1i64;
+                    }
+                    ck = 0i64;
+                    while (ck < ern) decreases ern - ck {
+                        if (rt[rstart[tyi] + ck] != rets[ck]) { fail BadWasm; }
+                        ck = ck + 1i64;
+                    }
+                }
             }
             if (fn.len > 0i64) {
                 int64:di = 0i64;
@@ -1182,6 +1294,7 @@ pub func:text_to_wasm = string(move string:src) {
         }
         }
     }
+    if (wrapped != 0i64 && closed == 0i64) { fail BadWasm; }
     relay skip(@t);
     if (t.at != t.src.len) { fail BadWasm; }
 
@@ -1333,6 +1446,10 @@ pub func:text_to_wasm = string(move string:src) {
     pass string_concat(string_from_bytes(buf.ptr, buf.len), "");
 };
 
+pub func:text_to_wasm = string(move string:src) {
+    pass relay text_to_wasm_mode(move(src), 0i64);
+};
+
 pub func:load_module = Module(move string:data, int64:mvp) {
     int64:text = 0i64;
     if (data.len >= 4i64 && data.ptr[0i64] == 0u8 && data.ptr[1i64] == 97u8 && data.ptr[2i64] == 115u8 && data.ptr[3i64] == 109u8) {
@@ -1343,7 +1460,7 @@ pub func:load_module = Module(move string:data, int64:mvp) {
         if (relay peek(@probe) == 40u8) { text = 1i64; }
     }
     if (text != 0i64) {
-        string:bin = relay text_to_wasm(move(data));
+        string:bin = relay text_to_wasm_mode(move(data), mvp);
         pass relay decode_module(move(bin), mvp);
     }
     pass relay decode_module(move(data), mvp);
