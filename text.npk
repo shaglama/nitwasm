@@ -1,0 +1,1333 @@
+mod:text;
+use "./decode.npk".*;
+
+error:E9;
+error:BadWasm;
+
+// Wasm 1.0 text to binary. The decoder and interpreter stay unchanged.
+// This parser covers module fields, names, folded and flat instructions,
+// and the Wasm 1.0 operators. It does not parse SIMD, exceptions, or GC.
+
+pub struct:Text = {
+    string:src;
+    int64:at;
+};
+
+func:peek = uint8(Text->:t) {
+    if ((<-t).at >= (<-t).src.len) { pass 0u8; }
+    pass (<-t).src.ptr[(<-t).at];
+};
+
+func:take = uint8(Text->:t) {
+    uint8:c = relay peek(t);
+    if ((<-t).at < (<-t).src.len) { (<-t).at = (<-t).at + 1i64; }
+    pass c;
+};
+
+func:space = bool(uint8:c) never fails {
+    if (c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8) { pass true; }
+    pass false;
+};
+
+func:skip = NIL(Text->:t) {
+    while ((<-t).at < (<-t).src.len) decreases (<-t).src.len - (<-t).at {
+        uint8:c = relay peek(t);
+        if (relay space(c)) {
+            discard(relay take(t));
+        } else {
+            if (c == 59u8 && (<-t).at + 1i64 < (<-t).src.len && (<-t).src.ptr[(<-t).at + 1i64] == 59u8) {
+                while ((<-t).at < (<-t).src.len && relay peek(t) != 10u8) decreases (<-t).src.len - (<-t).at {
+                    discard(relay take(t));
+                }
+            } else {
+                if (c == 40u8 && (<-t).at + 1i64 < (<-t).src.len && (<-t).src.ptr[(<-t).at + 1i64] == 59u8) {
+                    discard(relay take(t));
+                    discard(relay take(t));
+                    int64:depth = 1i64;
+                    while (depth > 0i64 && (<-t).at < (<-t).src.len) decreases (<-t).src.len - (<-t).at {
+                        uint8:d = relay take(t);
+                        if (d == 40u8 && relay peek(t) == 59u8) {
+                            discard(relay take(t));
+                            depth = depth + 1i64;
+                        } else {
+                            if (d == 59u8 && relay peek(t) == 41u8) {
+                                discard(relay take(t));
+                                depth = depth - 1i64;
+                            }
+                        }
+                    }
+                    if (depth != 0i64) { fail BadWasm; }
+                } else {
+                    pass NIL;
+                }
+            }
+        }
+    }
+    pass NIL;
+};
+
+func:idchar = bool(uint8:c) never fails {
+    if (c >= 48u8 && c <= 57u8) { pass true; }
+    if (c >= 65u8 && c <= 90u8) { pass true; }
+    if (c >= 97u8 && c <= 122u8) { pass true; }
+    if (c == 33u8 || c == 35u8 || c == 36u8 || c == 37u8 || c == 38u8 || c == 39u8) { pass true; }
+    if (c == 42u8 || c == 43u8 || c == 45u8 || c == 46u8 || c == 47u8) { pass true; }
+    if (c == 58u8 || c == 60u8 || c == 61u8 || c == 62u8 || c == 63u8 || c == 64u8) { pass true; }
+    if (c == 92u8 || c == 94u8 || c == 95u8 || c == 96u8 || c == 124u8 || c == 126u8) { pass true; }
+    pass false;
+};
+
+func:word = string(Text->:t) {
+    relay skip(t);
+    if ((<-t).at >= (<-t).src.len) { fail BadWasm; }
+    int64:from = (<-t).at;
+    while ((<-t).at < (<-t).src.len && relay idchar(relay peek(t))) decreases (<-t).src.len - (<-t).at {
+        discard(relay take(t));
+    }
+    if ((<-t).at == from) { fail BadWasm; }
+    int64:n = (<-t).at - from;
+    buffer:buf = buffer_new(n);
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        buf[i] = (<-t).src.ptr[from + i];
+        i = i + 1i64;
+    }
+    pass string_concat(string_from_bytes(buf.ptr, buf.len), "");
+};
+
+func:expect = NIL(Text->:t, uint8:want) {
+    relay skip(t);
+    uint8:c = relay take(t);
+    if (c != want) { fail BadWasm; }
+    pass NIL;
+};
+
+func:see = bool(Text->:t, uint8:want) {
+    relay skip(t);
+    pass relay peek(t) == want;
+};
+
+func:put = NIL(List<uint8>->:out, uint8:b) never fails {
+    drop list_push(out, b);
+    pass NIL;
+};
+
+func:put_u32 = NIL(List<uint8>->:out, int64:value) {
+    if (value < 0i64 || value > 4294967295i64) { fail BadWasm; }
+    int64:v = value;
+    // LEB128 ends when the remaining value is zero.
+    while (true) unbounded {
+        uint8:b = (v & 127i64) =>! uint8;
+        v = v >> 7i64;
+        if (v != 0i64) { b = b | 128u8; }
+        drop list_push(out, b);
+        if (v == 0i64) { break; }
+    }
+    pass NIL;
+};
+
+func:put_i64 = NIL(List<uint8>->:out, int64:value) {
+    int64:v = value;
+    // Signed LEB128 ends when the remaining bits are the sign.
+    while (true) unbounded {
+        uint8:b = (v & 127i64) =>! uint8;
+        v = v >> 7i64;
+        bool:done = false;
+        if (v == 0i64 && (b & 64u8) == 0u8) { done = true; }
+        if (v == (0i64 - 1i64) && (b & 64u8) != 0u8) { done = true; }
+        if (done == false) { b = b | 128u8; }
+        drop list_push(out, b);
+        if (done) { break; }
+    }
+    pass NIL;
+};
+
+func:digit = int64(uint8:c) {
+    if (c >= 48u8 && c <= 57u8) { pass (c => int64) - 48i64; }
+    if (c >= 65u8 && c <= 70u8) { pass (c => int64) - 55i64; }
+    if (c >= 97u8 && c <= 102u8) { pass (c => int64) - 87i64; }
+    fail BadWasm;
+};
+
+func:digits_min = bool(string:seen, int64:base) never fails {
+    int64:i = 0i64;
+    while (i < seen.len && seen.ptr[i] == 48u8) decreases seen.len - i {
+        i = i + 1i64;
+    }
+    string:want = "9223372036854775808";
+    if (base == 16i64) { want = "8000000000000000"; }
+    if (seen.len - i != want.len) { pass false; }
+    int64:k = 0i64;
+    while (k < want.len) decreases want.len - k {
+        if (seen.ptr[i + k] != want.ptr[k]) { pass false; }
+        k = k + 1i64;
+    }
+    pass true;
+};
+
+func:number = int64(Text->:t) {
+    relay skip(t);
+    int64:sign = 1i64;
+    uint8:c = relay peek(t);
+    if (c == 43u8 || c == 45u8) {
+        discard(relay take(t));
+        if (c == 45u8) { sign = 0i64 - 1i64; }
+    }
+    int64:base = 10i64;
+    if (relay peek(t) == 48u8 && (<-t).at + 1i64 < (<-t).src.len) {
+        uint8:x = (<-t).src.ptr[(<-t).at + 1i64];
+        if (x == 120u8 || x == 88u8) {
+            discard(relay take(t));
+            discard(relay take(t));
+            base = 16i64;
+        }
+    }
+    int64:value = 0i64;
+    int64:digits = 0i64;
+    int64:overflow = 0i64;
+    string:seen = "";
+    while ((<-t).at < (<-t).src.len) decreases (<-t).src.len - (<-t).at {
+        uint8:d = relay peek(t);
+        if (d == 95u8) {
+            if (digits == 0i64) { fail BadWasm; }
+            discard(relay take(t));
+            if ((<-t).at >= (<-t).src.len) { fail BadWasm; }
+            Result<int64>:after = digit(relay peek(t));
+            if (after.is_error) { fail BadWasm; }
+            if (after.value >= base) { fail BadWasm; }
+        } else {
+            Result<int64>:got = digit(d);
+            if (got.is_error) { break; }
+            if (got.value >= base) { break; }
+            uint8:ch = d;
+            if (ch >= 65u8 && ch <= 70u8) { ch = (ch => int64 + 32i64) =>! uint8; }
+            buffer:one = buffer_new(1i64);
+            one[0i64] = ch;
+            seen = string_concat(seen, string_from_bytes(one.ptr, one.len));
+            if (overflow == 0i64 && value > (9223372036854775807i64 - got.value) / base) {
+                overflow = 1i64;
+            }
+            if (overflow == 0i64) { value = value * base + got.value; }
+            digits = digits + 1i64;
+            discard(relay take(t));
+        }
+    }
+    if (digits == 0i64) { fail BadWasm; }
+    if ((<-t).at < (<-t).src.len && relay idchar(relay peek(t))) { fail BadWasm; }
+    if (overflow != 0i64) {
+        if (sign < 0i64 && relay digits_min(seen, base)) {
+            int64:lo = 0i64 - 9223372036854775807i64;
+            pass lo - 1i64;
+        }
+        fail BadWasm;
+    }
+    if (sign < 0i64) { pass 0i64 - value; }
+    pass value;
+};
+
+func:index_of = int64(List<string>->:names, string:want) {
+    int64:i = 0i64;
+    while (i < (<-names).count) decreases (<-names).count - i {
+        if (raw (<-names)[i].eq(want)) { pass i; }
+        i = i + 1i64;
+    }
+    fail BadWasm;
+};
+
+func:read_index = int64(Text->:t, List<string>->:names) {
+    relay skip(t);
+    if (relay peek(t) == 36u8) {
+        string:name = relay word(t);
+        pass relay index_of(names, name);
+    }
+    int64:n = relay number(t);
+    if (n < 0i64) { fail BadWasm; }
+    pass n;
+};
+
+func:valtype = int64(string:name) {
+    if (raw name.eq("i32")) { pass 127i64; }
+    if (raw name.eq("i64")) { pass 126i64; }
+    if (raw name.eq("f32")) { pass 125i64; }
+    if (raw name.eq("f64")) { pass 124i64; }
+    fail BadWasm;
+};
+
+func:blocktype = NIL(Text->:t, List<uint8>->:out) {
+    relay skip(t);
+    if (relay see(t, 40u8)) {
+        int64:saved = (<-t).at;
+        discard(relay take(t));
+        relay skip(t);
+        if (relay peek(t) != 41u8) {
+            string:wordv = relay word(t);
+            if (raw wordv.eq("result")) {
+                string:ty = relay word(t);
+                int64:vt = relay valtype(ty);
+                relay expect(t, 41u8);
+                drop list_push(out, vt =>! uint8);
+                pass NIL;
+            }
+        }
+        (<-t).at = saved;
+    }
+    drop list_push(out, 64u8);
+    pass NIL;
+};
+
+func:label_depth = int64(Text->:t, List<string>->:labels) {
+    relay skip(t);
+    if (relay peek(t) == 36u8) {
+        string:name = relay word(t);
+        int64:i = (<-labels).count - 1i64;
+        while (i >= 0i64) decreases i + 1i64 {
+            if (raw (<-labels)[i].eq(name)) { pass (<-labels).count - 1i64 - i; }
+            i = i - 1i64;
+        }
+        fail BadWasm;
+    }
+    int64:n = relay number(t);
+    if (n < 0i64 || n >= (<-labels).count) { fail BadWasm; }
+    pass n;
+};
+
+func:memarg = NIL(Text->:t, List<uint8>->:out, int64:natural) {
+    int64:align = natural;
+    int64:offset = 0i64;
+    relay skip(t);
+    while (relay peek(t) == 97u8 || relay peek(t) == 111u8) unbounded {
+        string:key = relay word(t);
+        relay expect(t, 61u8);
+        int64:n = relay number(t);
+        if (n < 0i64) { fail BadWasm; }
+        if (raw key.eq("align")) {
+            align = 0i64;
+            int64:bit = 1i64;
+            int64:want = n;
+            while (want > 1i64) decreases want {
+                if ((want & 1i64) != 0i64) { fail BadWasm; }
+                want = want >> 1i64;
+                bit = bit + 1i64;
+            }
+            if (n == 0i64) { fail BadWasm; }
+            align = bit - 1i64;
+        } else {
+            if (raw key.eq("offset") == false) { fail BadWasm; }
+            offset = n;
+        }
+        relay skip(t);
+    }
+    relay put_u32(out, align);
+    relay put_u32(out, offset);
+    pass NIL;
+};
+
+func:opcode_of = int64(string:name) {
+    if (raw name.eq("unreachable")) { pass 0i64; }
+    if (raw name.eq("nop")) { pass 1i64; }
+    if (raw name.eq("drop")) { pass 26i64; }
+    if (raw name.eq("select")) { pass 27i64; }
+    if (raw name.eq("local.get")) { pass 32i64; }
+    if (raw name.eq("local.set")) { pass 33i64; }
+    if (raw name.eq("local.tee")) { pass 34i64; }
+    if (raw name.eq("global.get")) { pass 35i64; }
+    if (raw name.eq("global.set")) { pass 36i64; }
+    if (raw name.eq("i32.load")) { pass 40i64; }
+    if (raw name.eq("i64.load")) { pass 41i64; }
+    if (raw name.eq("f32.load")) { pass 42i64; }
+    if (raw name.eq("f64.load")) { pass 43i64; }
+    if (raw name.eq("i32.load8_s")) { pass 44i64; }
+    if (raw name.eq("i32.load8_u")) { pass 45i64; }
+    if (raw name.eq("i32.load16_s")) { pass 46i64; }
+    if (raw name.eq("i32.load16_u")) { pass 47i64; }
+    if (raw name.eq("i64.load8_s")) { pass 48i64; }
+    if (raw name.eq("i64.load8_u")) { pass 49i64; }
+    if (raw name.eq("i64.load16_s")) { pass 50i64; }
+    if (raw name.eq("i64.load16_u")) { pass 51i64; }
+    if (raw name.eq("i64.load32_s")) { pass 52i64; }
+    if (raw name.eq("i64.load32_u")) { pass 53i64; }
+    if (raw name.eq("i32.store")) { pass 54i64; }
+    if (raw name.eq("i64.store")) { pass 55i64; }
+    if (raw name.eq("f32.store")) { pass 56i64; }
+    if (raw name.eq("f64.store")) { pass 57i64; }
+    if (raw name.eq("i32.store8")) { pass 58i64; }
+    if (raw name.eq("i32.store16")) { pass 59i64; }
+    if (raw name.eq("i64.store8")) { pass 60i64; }
+    if (raw name.eq("i64.store16")) { pass 61i64; }
+    if (raw name.eq("i64.store32")) { pass 62i64; }
+    if (raw name.eq("memory.size")) { pass 63i64; }
+    if (raw name.eq("memory.grow")) { pass 64i64; }
+    if (raw name.eq("i32.const")) { pass 65i64; }
+    if (raw name.eq("i64.const")) { pass 66i64; }
+    if (raw name.eq("i32.eqz")) { pass 69i64; }
+    if (raw name.eq("i32.eq")) { pass 70i64; }
+    if (raw name.eq("i32.ne")) { pass 71i64; }
+    if (raw name.eq("i32.lt_s")) { pass 72i64; }
+    if (raw name.eq("i32.lt_u")) { pass 73i64; }
+    if (raw name.eq("i32.gt_s")) { pass 74i64; }
+    if (raw name.eq("i32.gt_u")) { pass 75i64; }
+    if (raw name.eq("i32.le_s")) { pass 76i64; }
+    if (raw name.eq("i32.le_u")) { pass 77i64; }
+    if (raw name.eq("i32.ge_s")) { pass 78i64; }
+    if (raw name.eq("i32.ge_u")) { pass 79i64; }
+    if (raw name.eq("i64.eqz")) { pass 80i64; }
+    if (raw name.eq("i64.eq")) { pass 81i64; }
+    if (raw name.eq("i64.ne")) { pass 82i64; }
+    if (raw name.eq("i64.lt_s")) { pass 83i64; }
+    if (raw name.eq("i64.lt_u")) { pass 84i64; }
+    if (raw name.eq("i64.gt_s")) { pass 85i64; }
+    if (raw name.eq("i64.gt_u")) { pass 86i64; }
+    if (raw name.eq("i64.le_s")) { pass 87i64; }
+    if (raw name.eq("i64.le_u")) { pass 88i64; }
+    if (raw name.eq("i64.ge_s")) { pass 89i64; }
+    if (raw name.eq("i64.ge_u")) { pass 90i64; }
+    if (raw name.eq("i32.clz")) { pass 103i64; }
+    if (raw name.eq("i32.ctz")) { pass 104i64; }
+    if (raw name.eq("i32.popcnt")) { pass 105i64; }
+    if (raw name.eq("i32.add")) { pass 106i64; }
+    if (raw name.eq("i32.sub")) { pass 107i64; }
+    if (raw name.eq("i32.mul")) { pass 108i64; }
+    if (raw name.eq("i32.div_s")) { pass 109i64; }
+    if (raw name.eq("i32.div_u")) { pass 110i64; }
+    if (raw name.eq("i32.rem_s")) { pass 111i64; }
+    if (raw name.eq("i32.rem_u")) { pass 112i64; }
+    if (raw name.eq("i32.and")) { pass 113i64; }
+    if (raw name.eq("i32.or")) { pass 114i64; }
+    if (raw name.eq("i32.xor")) { pass 115i64; }
+    if (raw name.eq("i32.shl")) { pass 116i64; }
+    if (raw name.eq("i32.shr_s")) { pass 117i64; }
+    if (raw name.eq("i32.shr_u")) { pass 118i64; }
+    if (raw name.eq("i32.rotl")) { pass 119i64; }
+    if (raw name.eq("i32.rotr")) { pass 120i64; }
+    if (raw name.eq("i64.clz")) { pass 121i64; }
+    if (raw name.eq("i64.ctz")) { pass 122i64; }
+    if (raw name.eq("i64.popcnt")) { pass 123i64; }
+    if (raw name.eq("i64.add")) { pass 124i64; }
+    if (raw name.eq("i64.sub")) { pass 125i64; }
+    if (raw name.eq("i64.mul")) { pass 126i64; }
+    if (raw name.eq("i64.div_s")) { pass 127i64; }
+    if (raw name.eq("i64.div_u")) { pass 128i64; }
+    if (raw name.eq("i64.rem_s")) { pass 129i64; }
+    if (raw name.eq("i64.rem_u")) { pass 130i64; }
+    if (raw name.eq("i64.and")) { pass 131i64; }
+    if (raw name.eq("i64.or")) { pass 132i64; }
+    if (raw name.eq("i64.xor")) { pass 133i64; }
+    if (raw name.eq("i64.shl")) { pass 134i64; }
+    if (raw name.eq("i64.shr_s")) { pass 135i64; }
+    if (raw name.eq("i64.shr_u")) { pass 136i64; }
+    if (raw name.eq("i64.rotl")) { pass 137i64; }
+    if (raw name.eq("i64.rotr")) { pass 138i64; }
+    if (raw name.eq("i32.wrap_i64")) { pass 167i64; }
+    if (raw name.eq("i64.extend_i32_s")) { pass 172i64; }
+    if (raw name.eq("i64.extend_i32_u")) { pass 173i64; }
+    if (raw name.eq("i32.extend8_s")) { pass 192i64; }
+    if (raw name.eq("i32.extend16_s")) { pass 193i64; }
+    if (raw name.eq("i64.extend8_s")) { pass 194i64; }
+    if (raw name.eq("i64.extend16_s")) { pass 195i64; }
+    if (raw name.eq("i64.extend32_s")) { pass 196i64; }
+    pass 0i64 - 1i64;
+};
+
+func:natural_align = int64(int64:op) {
+    if (op == 40i64 || op == 54i64 || op == 42i64 || op == 56i64) { pass 2i64; }
+    if (op == 41i64 || op == 55i64 || op == 43i64 || op == 57i64 || op == 52i64 || op == 53i64 || op == 62i64) { pass 3i64; }
+    if (op == 46i64 || op == 47i64 || op == 50i64 || op == 51i64 || op == 59i64 || op == 61i64) { pass 1i64; }
+    pass 0i64;
+};
+
+func:parse_folded = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<string>->:funcs, List<string>->:labels, int64:depth) {
+    if (depth > 64i64) { fail BadWasm; }
+    relay expect(t, 40u8);
+    string:name = relay word(t);
+    if (raw name.eq("block") || raw name.eq("loop")) {
+        uint8:op = 2u8;
+        if (raw name.eq("loop")) { op = 3u8; }
+        drop list_push(out, op);
+        string:lab = "";
+        relay skip(t);
+        if (relay peek(t) == 36u8) { lab = relay word(t); }
+        relay blocktype(t, out);
+        drop list_push(labels, string_concat(lab, ""));
+        while (relay see(t, 41u8) == false) unbounded {
+            relay parse_instr(t, out, locals, funcs, labels, depth + 1i64);
+        }
+        relay expect(t, 41u8);
+        List<string>:cut = relay drop_label(labels);
+        discard(cut.count);
+        drop list_push(out, 11u8);
+        pass NIL;
+    }
+    if (raw name.eq("if")) {
+        drop list_push(out, 4u8);
+        string:lab = "";
+        relay skip(t);
+        if (relay peek(t) == 36u8) { lab = relay word(t); }
+        relay blocktype(t, out);
+        relay skip(t);
+        if (relay see(t, 40u8)) {
+            int64:saved = (<-t).at;
+            discard(relay take(t));
+            relay skip(t);
+            string:head = "";
+            if (relay peek(t) != 41u8) { head = relay word(t); }
+            (<-t).at = saved;
+            if (raw head.eq("then") == false && raw head.eq("else") == false) {
+                relay parse_folded(t, out, locals, funcs, labels, depth + 1i64);
+            }
+        }
+        drop list_push(labels, string_concat(lab, ""));
+        relay skip(t);
+        if (relay see(t, 40u8)) {
+            discard(relay take(t));
+            string:thenw = relay word(t);
+            if (raw thenw.eq("then") == false) { fail BadWasm; }
+            while (relay see(t, 41u8) == false) unbounded {
+                relay parse_instr(t, out, locals, funcs, labels, depth + 1i64);
+            }
+            relay expect(t, 41u8);
+        }
+        relay skip(t);
+        if (relay see(t, 40u8)) {
+            int64:saved = (<-t).at;
+            discard(relay take(t));
+            string:elsew = relay word(t);
+            if (raw elsew.eq("else")) {
+                drop list_push(out, 5u8);
+                while (relay see(t, 41u8) == false) unbounded {
+                    relay parse_instr(t, out, locals, funcs, labels, depth + 1i64);
+                }
+                relay expect(t, 41u8);
+            } else {
+                (<-t).at = saved;
+            }
+        }
+        List<string>:cut = relay drop_label(labels);
+        discard(cut.count);
+        drop list_push(out, 11u8);
+        relay expect(t, 41u8);
+        pass NIL;
+    }
+    int64:op = relay opcode_of(name);
+    if (raw name.eq("call")) { op = 16i64; }
+    if (raw name.eq("br") || raw name.eq("br_if") || raw name.eq("return") || raw name.eq("call_indirect")) {
+        op = 12i64;
+        if (raw name.eq("br_if")) { op = 13i64; }
+        if (raw name.eq("return")) { op = 15i64; }
+        if (raw name.eq("call_indirect")) { op = 17i64; }
+    }
+    if (op < 0i64) { fail BadWasm; }
+    List<uint8>:imm = raw list_init::<uint8>(2i64);
+    relay skip(t);
+    if (op == 32i64 || op == 33i64 || op == 34i64) { relay put_u32(@imm, relay read_index(t, locals)); }
+    if (op == 35i64 || op == 36i64) {
+        int64:gi = relay number(t);
+        if (gi < 0i64) { fail BadWasm; }
+        relay put_u32(@imm, gi);
+    }
+    if (op == 65i64 || op == 66i64) { relay put_i64(@imm, relay number(t)); }
+    if (op >= 40i64 && op <= 62i64) { relay memarg(t, @imm, relay natural_align(op)); }
+    if (op == 63i64 || op == 64i64) { drop list_push(@imm, 0u8); }
+    if (op == 16i64) { relay put_u32(@imm, relay read_index(t, funcs)); }
+    if (op == 12i64 || op == 13i64) { relay put_u32(@imm, relay label_depth(t, labels)); }
+    if (op == 17i64) {
+        relay skip(t);
+        int64:ty = 0i64;
+        if (relay see(t, 40u8)) {
+            discard(relay take(t));
+            string:tw = relay word(t);
+            if (raw tw.eq("type") == false) { fail BadWasm; }
+            ty = relay number(t);
+            relay expect(t, 41u8);
+        } else {
+            ty = relay number(t);
+        }
+        relay put_u32(@imm, ty);
+        drop list_push(@imm, 0u8);
+    }
+    while (relay see(t, 41u8) == false) unbounded {
+        relay skip(t);
+        if (relay peek(t) == 40u8) {
+            relay parse_folded(t, out, locals, funcs, labels, depth + 1i64);
+        } else {
+            fail BadWasm;
+        }
+    }
+    relay expect(t, 41u8);
+    drop list_push(out, op =>! uint8);
+    int64:ii = 0i64;
+    while (ii < imm.count) decreases imm.count - ii {
+        drop list_push(out, imm[ii]);
+        ii = ii + 1i64;
+    }
+    pass NIL;
+};
+
+func:drop_label = List<string>(List<string>->:labels) {
+    if ((<-labels).count < 1i64) { fail BadWasm; }
+    List<string>:next = raw list_init::<string>(2i64);
+    int64:i = 0i64;
+    while (i < (<-labels).count - 1i64) decreases (<-labels).count - 1i64 - i {
+        drop list_push(@next, string_concat((<-labels)[i], ""));
+        i = i + 1i64;
+    }
+    pass move(next);
+};
+
+func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<string>->:funcs, List<string>->:labels, string:name) {
+    if (raw name.eq("block") || raw name.eq("loop") || raw name.eq("if")) {
+        uint8:op = 2u8;
+        if (raw name.eq("loop")) { op = 3u8; }
+        if (raw name.eq("if")) { op = 4u8; }
+        drop list_push(out, op);
+        string:lab = "";
+        relay skip(t);
+        if (relay peek(t) == 36u8) { lab = relay word(t); }
+        relay blocktype(t, out);
+        drop list_push(labels, string_concat(lab, ""));
+        pass NIL;
+    }
+    if (raw name.eq("else")) {
+        drop list_push(out, 5u8);
+        pass NIL;
+    }
+    if (raw name.eq("end")) {
+        drop list_push(out, 11u8);
+        if ((<-labels).count < 2i64) { fail BadWasm; }
+        List<string>:cut = relay drop_label(labels);
+        discard(cut.count);
+        pass NIL;
+    }
+    if (raw name.eq("br") || raw name.eq("br_if")) {
+        uint8:op = 12u8;
+        if (raw name.eq("br_if")) { op = 13u8; }
+        drop list_push(out, op);
+        relay put_u32(out, relay label_depth(t, labels));
+        pass NIL;
+    }
+    if (raw name.eq("br_table")) {
+        drop list_push(out, 14u8);
+        List<int64>:targets = raw list_init::<int64>(2i64);
+        relay skip(t);
+        while (relay peek(t) != 41u8 && relay peek(t) != 0u8 && relay idchar(relay peek(t))) unbounded {
+            drop list_push(@targets, relay label_depth(t, labels));
+            relay skip(t);
+            if ((<-t).at < (<-t).src.len && relay peek(t) == 40u8) { break; }
+        }
+        if (targets.count < 1i64) { fail BadWasm; }
+        relay put_u32(out, targets.count - 1i64);
+        int64:i = 0i64;
+        while (i < targets.count) decreases targets.count - i {
+            relay put_u32(out, targets[i]);
+            i = i + 1i64;
+        }
+        pass NIL;
+    }
+    if (raw name.eq("return")) {
+        drop list_push(out, 15u8);
+        pass NIL;
+    }
+    if (raw name.eq("call")) {
+        drop list_push(out, 16u8);
+        int64:fi = relay read_index(t, funcs);
+        relay put_u32(out, fi);
+        pass NIL;
+    }
+    if (raw name.eq("call_indirect")) {
+        drop list_push(out, 17u8);
+        relay skip(t);
+        int64:ty = 0i64;
+        if (relay see(t, 40u8)) {
+            discard(relay take(t));
+            string:tw = relay word(t);
+            if (raw tw.eq("type") == false) { fail BadWasm; }
+            ty = relay number(t);
+            relay expect(t, 41u8);
+        } else {
+            ty = relay read_index(t, funcs);
+        }
+        relay put_u32(out, ty);
+        drop list_push(out, 0u8);
+        pass NIL;
+    }
+    int64:op = relay opcode_of(name);
+    if (op < 0i64) { fail BadWasm; }
+    drop list_push(out, op =>! uint8);
+    if (op == 32i64 || op == 33i64 || op == 34i64) {
+        relay put_u32(out, relay read_index(t, locals));
+        pass NIL;
+    }
+    if (op == 35i64 || op == 36i64) {
+        int64:gi = relay number(t);
+        if (gi < 0i64) { fail BadWasm; }
+        relay put_u32(out, gi);
+        pass NIL;
+    }
+    if (op >= 40i64 && op <= 62i64) {
+        relay memarg(t, out, relay natural_align(op));
+        pass NIL;
+    }
+    if (op == 63i64 || op == 64i64) {
+        drop list_push(out, 0u8);
+        pass NIL;
+    }
+    if (op == 65i64) {
+        int64:n = relay number(t);
+        relay put_i64(out, n);
+        pass NIL;
+    }
+    if (op == 66i64) {
+        int64:n = relay number(t);
+        relay put_i64(out, n);
+        pass NIL;
+    }
+    pass NIL;
+};
+
+func:parse_instr = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<string>->:funcs, List<string>->:labels, int64:depth) {
+    relay skip(t);
+    if (relay peek(t) == 40u8) {
+        relay parse_folded(t, out, locals, funcs, labels, depth);
+        pass NIL;
+    }
+    string:name = relay word(t);
+    relay parse_flat(t, out, locals, funcs, labels, name);
+    pass NIL;
+};
+
+func:read_string = string(Text->:t) {
+    relay expect(t, 34u8);
+    List<uint8>:bytes = raw list_init::<uint8>(4i64);
+    while ((<-t).at < (<-t).src.len && relay peek(t) != 34u8) decreases (<-t).src.len - (<-t).at {
+        uint8:c = relay take(t);
+        if (c == 92u8) {
+            uint8:e = relay take(t);
+            if (e == 110u8) { c = 10u8; }
+            else {
+                if (e == 116u8) { c = 9u8; }
+                else {
+                    if (e == 34u8 || e == 92u8 || e == 39u8) { c = e; }
+                    else {
+                        Result<int64>:hi = digit(e);
+                        if (hi.is_error) { fail BadWasm; }
+                        uint8:lo_c = relay take(t);
+                        Result<int64>:lo = digit(lo_c);
+                        if (lo.is_error) { fail BadWasm; }
+                        c = ((hi.value * 16i64) + lo.value) =>! uint8;
+                    }
+                }
+            }
+        }
+        drop list_push(@bytes, c);
+    }
+    relay expect(t, 34u8);
+    buffer:buf = buffer_new(bytes.count);
+    int64:i = 0i64;
+    while (i < bytes.count) decreases bytes.count - i {
+        buf[i] = bytes[i];
+        i = i + 1i64;
+    }
+    pass string_concat(string_from_bytes(buf.ptr, buf.len), "");
+};
+
+func:same_sig = bool(List<int64>->:params, List<int64>->:rets, int64:p, int64:r, List<int64>->:pt, List<int64>->:rt) never fails {
+    if (p != (<-params).count || r != (<-rets).count) { pass false; }
+    pass true;
+};
+
+func:add_type = int64(List<int64>->:params, List<int64>->:rets, List<int64>->:pt, List<int64>->:rt, List<int64>->:pstart, List<int64>->:rstart) {
+    int64:i = 0i64;
+    while (i < (<-pstart).count) decreases (<-pstart).count - i {
+        int64:pn = 0i64;
+        if (i + 1i64 < (<-pstart).count) { pn = (<-pstart)[i + 1i64] - (<-pstart)[i]; }
+        else { pn = (<-pt).count - (<-pstart)[i]; }
+        int64:rn = 0i64;
+        if (i + 1i64 < (<-rstart).count) { rn = (<-rstart)[i + 1i64] - (<-rstart)[i]; }
+        else { rn = (<-rt).count - (<-rstart)[i]; }
+        if (pn == (<-params).count && rn == (<-rets).count) {
+            int64:k = 0i64;
+            int64:same = 1i64;
+            while (k < pn) decreases pn - k {
+                if ((<-pt)[(<-pstart)[i] + k] != (<-params)[k]) { same = 0i64; }
+                k = k + 1i64;
+            }
+            k = 0i64;
+            while (k < rn) decreases rn - k {
+                if ((<-rt)[(<-rstart)[i] + k] != (<-rets)[k]) { same = 0i64; }
+                k = k + 1i64;
+            }
+            if (same == 1i64) { pass i; }
+        }
+        i = i + 1i64;
+    }
+    drop list_push(pstart, (<-pt).count);
+    drop list_push(rstart, (<-rt).count);
+    int64:p = 0i64;
+    while (p < (<-params).count) decreases (<-params).count - p {
+        drop list_push(pt, (<-params)[p]);
+        p = p + 1i64;
+    }
+    int64:r = 0i64;
+    while (r < (<-rets).count) decreases (<-rets).count - r {
+        drop list_push(rt, (<-rets)[r]);
+        r = r + 1i64;
+    }
+    pass (<-pstart).count - 1i64;
+};
+
+func:section = NIL(List<uint8>->:out, uint8:id, List<uint8>->:body) {
+    if ((<-body).count == 0i64) { pass NIL; }
+    drop list_push(out, id);
+    relay put_u32(out, (<-body).count);
+    int64:i = 0i64;
+    while (i < (<-body).count) decreases (<-body).count - i {
+        drop list_push(out, (<-body)[i]);
+        i = i + 1i64;
+    }
+    pass NIL;
+};
+
+pub func:text_to_wasm = string(move string:src) {
+    Text:t = Text{ src: move(src), at: 0i64 };
+    relay skip(@t);
+    int64:wrapped = 0i64;
+    if (relay see(@t, 40u8)) {
+        int64:saved = t.at;
+        discard(relay take(@t));
+        relay skip(@t);
+        if (relay peek(@t) != 41u8) {
+            string:head = relay word(@t);
+            if (raw head.eq("module")) { wrapped = 1i64; }
+        }
+        if (wrapped == 0i64) { t.at = saved; }
+    }
+    List<string>:type_names = raw list_init::<string>(2i64);
+    List<int64>:pt = raw list_init::<int64>(4i64);
+    List<int64>:rt = raw list_init::<int64>(2i64);
+    List<int64>:pstart = raw list_init::<int64>(2i64);
+    List<int64>:rstart = raw list_init::<int64>(2i64);
+    List<string>:func_names = raw list_init::<string>(2i64);
+    List<int64>:func_ty = raw list_init::<int64>(2i64);
+    List<uint8>:bodies = raw list_init::<uint8>(8i64);
+    List<int64>:body_at = raw list_init::<int64>(2i64);
+    List<int64>:body_n = raw list_init::<int64>(2i64);
+    List<string>:export_names = raw list_init::<string>(2i64);
+    List<int64>:export_kind = raw list_init::<int64>(2i64);
+    List<int64>:export_idx = raw list_init::<int64>(2i64);
+    List<uint8>:datas = raw list_init::<uint8>(4i64);
+    int64:data_n = 0i64;
+    int64:has_mem = 0i64;
+    int64:mem_min = 0i64;
+    int64:mem_max = 0i64;
+    int64:mem_has_max = 0i64;
+    int64:has_table = 0i64;
+    int64:table_min = 0i64;
+    int64:table_max = 0i64;
+    int64:table_has_max = 0i64;
+    int64:has_start = 0i64;
+    int64:start_fn = 0i64;
+    List<uint8>:elems = raw list_init::<uint8>(4i64);
+    int64:elem_n = 0i64;
+    List<uint8>:globals = raw list_init::<uint8>(4i64);
+    int64:global_n = 0i64;
+
+    while (t.at < t.src.len) decreases t.src.len - t.at {
+        relay skip(@t);
+        if (t.at >= t.src.len) { break; }
+        if (wrapped != 0i64 && relay peek(@t) == 41u8) {
+            discard(relay take(@t));
+            break;
+        }
+        relay expect(@t, 40u8);
+        string:field = relay word(@t);
+        if (raw field.eq("type")) {
+            string:tn = "";
+            relay skip(@t);
+            if (relay peek(@t) == 36u8) { tn = relay word(@t); }
+            relay expect(@t, 40u8);
+            string:fw = relay word(@t);
+            if (raw fw.eq("func") == false) { fail BadWasm; }
+            List<int64>:params = raw list_init::<int64>(2i64);
+            List<int64>:rets = raw list_init::<int64>(1i64);
+            int64:phase = 0i64;
+            while (relay see(@t, 41u8) == false) unbounded {
+                relay expect(@t, 40u8);
+                string:pw = relay word(@t);
+                if (raw pw.eq("param")) {
+                    if (phase > 1i64) { fail BadWasm; }
+                    phase = 1i64;
+                    relay skip(@t);
+                    if (relay peek(@t) == 36u8) { discard(relay word(@t)); }
+                    while (relay see(@t, 41u8) == false) unbounded {
+                        string:ty = relay word(@t);
+                        drop list_push(@params, relay valtype(ty));
+                    }
+                } else {
+                    if (raw pw.eq("result") == false) { fail BadWasm; }
+                    if (phase > 2i64) { fail BadWasm; }
+                    phase = 2i64;
+                    while (relay see(@t, 41u8) == false) unbounded {
+                        string:ty = relay word(@t);
+                        drop list_push(@rets, relay valtype(ty));
+                    }
+                }
+                relay expect(@t, 41u8);
+            }
+            relay expect(@t, 41u8);
+            relay expect(@t, 41u8);
+            drop list_push(@type_names, string_concat(tn, ""));
+            discard(relay add_type(@params, @rets, @pt, @rt, @pstart, @rstart));
+        } else {
+        if (raw field.eq("memory")) {
+            if (has_mem != 0i64) { fail BadWasm; }
+            relay skip(@t);
+            if (relay peek(@t) == 36u8) { discard(relay word(@t)); }
+            relay skip(@t);
+            if (relay see(@t, 40u8)) {
+                discard(relay take(@t));
+                string:ew = relay word(@t);
+                if (raw ew.eq("export") == false) { fail BadWasm; }
+                string:en = relay read_string(@t);
+                relay expect(@t, 41u8);
+                drop list_push(@export_names, string_concat(en, ""));
+                drop list_push(@export_kind, 2i64);
+                drop list_push(@export_idx, 0i64);
+            }
+            mem_min = relay number(@t);
+            relay skip(@t);
+            if (relay peek(@t) != 41u8) {
+                mem_max = relay number(@t);
+                mem_has_max = 1i64;
+            }
+            relay expect(@t, 41u8);
+            has_mem = 1i64;
+        } else {
+        if (raw field.eq("table")) {
+            if (has_table != 0i64) { fail BadWasm; }
+            relay skip(@t);
+            if (relay peek(@t) == 36u8) { discard(relay word(@t)); }
+            table_min = relay number(@t);
+            relay skip(@t);
+            if (relay peek(@t) != 41u8 && relay peek(@t) != 102u8) {
+                table_max = relay number(@t);
+                table_has_max = 1i64;
+            }
+            string:ety = relay word(@t);
+            if (raw ety.eq("funcref") == false && raw ety.eq("anyfunc") == false) { fail BadWasm; }
+            relay expect(@t, 41u8);
+            has_table = 1i64;
+        } else {
+        if (raw field.eq("global")) {
+            relay skip(@t);
+            if (relay peek(@t) == 36u8) { discard(relay word(@t)); }
+            int64:vt = 0i64;
+            int64:mut = 0i64;
+            relay skip(@t);
+            if (relay see(@t, 40u8)) {
+                discard(relay take(@t));
+                string:mw = relay word(@t);
+                if (raw mw.eq("mut") == false) { fail BadWasm; }
+                string:ty = relay word(@t);
+                vt = relay valtype(ty);
+                mut = 1i64;
+                relay expect(@t, 41u8);
+            } else {
+                string:ty = relay word(@t);
+                vt = relay valtype(ty);
+            }
+            relay expect(@t, 40u8);
+            string:cw = relay word(@t);
+            drop list_push(@globals, vt =>! uint8);
+            drop list_push(@globals, mut =>! uint8);
+            if (vt == 127i64 && raw cw.eq("i32.const")) {
+                drop list_push(@globals, 65u8);
+                relay put_i64(@globals, relay number(@t));
+            } else {
+                if (vt == 126i64 && raw cw.eq("i64.const")) {
+                    drop list_push(@globals, 66u8);
+                    relay put_i64(@globals, relay number(@t));
+                } else { fail BadWasm; }
+            }
+            relay expect(@t, 41u8);
+            drop list_push(@globals, 11u8);
+            relay expect(@t, 41u8);
+            global_n = global_n + 1i64;
+        } else {
+        if (raw field.eq("export")) {
+            string:en = relay read_string(@t);
+            relay expect(@t, 40u8);
+            string:kw = relay word(@t);
+            int64:kind = 0i64;
+            if (raw kw.eq("func")) { kind = 0i64; }
+            else {
+                if (raw kw.eq("table")) { kind = 1i64; }
+                else {
+                    if (raw kw.eq("memory")) { kind = 2i64; }
+                    else {
+                        if (raw kw.eq("global")) { kind = 3i64; }
+                        else { fail BadWasm; }
+                    }
+                }
+            }
+            int64:idx = relay number(@t);
+            if (relay peek(@t) == 36u8) {
+                if (kind != 0i64) { fail BadWasm; }
+                idx = relay read_index(@t, @func_names);
+            }
+            relay expect(@t, 41u8);
+            relay expect(@t, 41u8);
+            drop list_push(@export_names, string_concat(en, ""));
+            drop list_push(@export_kind, kind);
+            drop list_push(@export_idx, idx);
+        } else {
+        if (raw field.eq("start")) {
+            start_fn = relay read_index(@t, @func_names);
+            relay expect(@t, 41u8);
+            has_start = 1i64;
+        } else {
+        if (raw field.eq("elem")) {
+            relay skip(@t);
+            int64:off = 0i64;
+            if (relay see(@t, 40u8)) {
+                discard(relay take(@t));
+                string:ow = relay word(@t);
+                if (raw ow.eq("i32.const") == false) { fail BadWasm; }
+                off = relay number(@t);
+                relay expect(@t, 41u8);
+            } else {
+                off = relay number(@t);
+            }
+            drop list_push(@elems, 0u8);
+            drop list_push(@elems, 65u8);
+            relay put_i64(@elems, off);
+            drop list_push(@elems, 11u8);
+            List<int64>:idxs = raw list_init::<int64>(2i64);
+            while (relay see(@t, 41u8) == false) unbounded {
+                drop list_push(@idxs, relay read_index(@t, @func_names));
+            }
+            relay put_u32(@elems, idxs.count);
+            int64:ei = 0i64;
+            while (ei < idxs.count) decreases idxs.count - ei {
+                relay put_u32(@elems, idxs[ei]);
+                ei = ei + 1i64;
+            }
+            relay expect(@t, 41u8);
+            elem_n = elem_n + 1i64;
+        } else {
+        if (raw field.eq("data")) {
+            relay skip(@t);
+            int64:off = 0i64;
+            if (relay see(@t, 40u8)) {
+                discard(relay take(@t));
+                string:ow = relay word(@t);
+                if (raw ow.eq("i32.const") == false) { fail BadWasm; }
+                off = relay number(@t);
+                relay expect(@t, 41u8);
+            }
+            string:payload = relay read_string(@t);
+            drop list_push(@datas, 0u8);
+            drop list_push(@datas, 65u8);
+            relay put_i64(@datas, off);
+            drop list_push(@datas, 11u8);
+            relay put_u32(@datas, payload.len);
+            int64:bi = 0i64;
+            while (bi < payload.len) decreases payload.len - bi {
+                drop list_push(@datas, payload.ptr[bi]);
+                bi = bi + 1i64;
+            }
+            relay expect(@t, 41u8);
+            data_n = data_n + 1i64;
+        } else {
+        if (raw field.eq("func")) {
+            string:fn = "";
+            relay skip(@t);
+            if (relay peek(@t) == 36u8) { fn = relay word(@t); }
+            List<int64>:params = raw list_init::<int64>(2i64);
+            List<int64>:rets = raw list_init::<int64>(1i64);
+            List<string>:locals = raw list_init::<string>(2i64);
+            List<int64>:local_ty = raw list_init::<int64>(2i64);
+            int64:used_type = 0i64 - 1i64;
+            int64:phase = 0i64;
+            relay skip(@t);
+            while (relay see(@t, 40u8)) unbounded {
+                int64:saved = t.at;
+                discard(relay take(@t));
+                string:iw = relay word(@t);
+                if (raw iw.eq("export")) {
+                    if (phase > 0i64) { fail BadWasm; }
+                    string:en = relay read_string(@t);
+                    relay expect(@t, 41u8);
+                    drop list_push(@export_names, string_concat(en, ""));
+                    drop list_push(@export_kind, 0i64);
+                    drop list_push(@export_idx, func_names.count);
+                } else {
+                if (raw iw.eq("type")) {
+                    if (phase > 0i64) { fail BadWasm; }
+                    used_type = relay number(@t);
+                    relay expect(@t, 41u8);
+                } else {
+                if (raw iw.eq("param")) {
+                    if (phase > 1i64) { fail BadWasm; }
+                    phase = 1i64;
+                    relay skip(@t);
+                    if (relay peek(@t) == 36u8) {
+                        string:ln = relay word(@t);
+                        string:ty = relay word(@t);
+                        drop list_push(@params, relay valtype(ty));
+                        drop list_push(@locals, string_concat(ln, ""));
+                    } else {
+                        while (relay see(@t, 41u8) == false) unbounded {
+                            string:ty = relay word(@t);
+                            drop list_push(@params, relay valtype(ty));
+                            drop list_push(@locals, "");
+                        }
+                    }
+                    relay expect(@t, 41u8);
+                } else {
+                if (raw iw.eq("result")) {
+                    if (phase > 2i64) { fail BadWasm; }
+                    phase = 2i64;
+                    while (relay see(@t, 41u8) == false) unbounded {
+                        string:ty = relay word(@t);
+                        drop list_push(@rets, relay valtype(ty));
+                    }
+                    relay expect(@t, 41u8);
+                } else {
+                if (raw iw.eq("local")) {
+                    if (phase > 2i64) { fail BadWasm; }
+                    phase = 3i64;
+                    relay skip(@t);
+                    if (relay peek(@t) == 36u8) {
+                        string:ln = relay word(@t);
+                        string:ty = relay word(@t);
+                        drop list_push(@local_ty, relay valtype(ty));
+                        drop list_push(@locals, string_concat(ln, ""));
+                    } else {
+                        while (relay see(@t, 41u8) == false) unbounded {
+                            string:ty = relay word(@t);
+                            drop list_push(@local_ty, relay valtype(ty));
+                            drop list_push(@locals, "");
+                        }
+                    }
+                    relay expect(@t, 41u8);
+                } else {
+                    t.at = saved;
+                    break;
+                }
+                }
+                }
+                }
+                }
+                relay skip(@t);
+            }
+            int64:tyi = used_type;
+            if (tyi < 0i64) {
+                tyi = relay add_type(@params, @rets, @pt, @rt, @pstart, @rstart);
+            }
+            drop list_push(@func_names, string_concat(fn, ""));
+            drop list_push(@func_ty, tyi);
+            List<uint8>:code = raw list_init::<uint8>(8i64);
+            List<string>:labels = raw list_init::<string>(2i64);
+            drop list_push(@labels, "");
+            while (relay see(@t, 41u8) == false) unbounded {
+                relay parse_instr(@t, @code, @locals, @func_names, @labels, 0i64);
+            }
+            relay expect(@t, 41u8);
+            drop list_push(@code, 11u8);
+            drop list_push(@body_at, bodies.count);
+            List<uint8>:packed = raw list_init::<uint8>(4i64);
+            relay put_u32(@packed, local_ty.count);
+            int64:li = 0i64;
+            while (li < local_ty.count) decreases local_ty.count - li {
+                relay put_u32(@packed, 1i64);
+                drop list_push(@packed, local_ty[li] =>! uint8);
+                li = li + 1i64;
+            }
+            int64:ci = 0i64;
+            while (ci < code.count) decreases code.count - ci {
+                drop list_push(@packed, code[ci]);
+                ci = ci + 1i64;
+            }
+            drop list_push(@body_n, packed.count);
+            int64:pi = 0i64;
+            while (pi < packed.count) decreases packed.count - pi {
+                drop list_push(@bodies, packed[pi]);
+                pi = pi + 1i64;
+            }
+        } else {
+            fail BadWasm;
+        }
+        }
+        }
+        }
+        }
+        }
+        }
+        }
+        }
+    }
+    relay skip(@t);
+    if (t.at != t.src.len) { fail BadWasm; }
+
+    List<uint8>:out = raw list_init::<uint8>(16i64);
+    drop list_push(@out, 0u8);
+    drop list_push(@out, 97u8);
+    drop list_push(@out, 115u8);
+    drop list_push(@out, 109u8);
+    drop list_push(@out, 1u8);
+    drop list_push(@out, 0u8);
+    drop list_push(@out, 0u8);
+    drop list_push(@out, 0u8);
+
+    List<uint8>:typesec = raw list_init::<uint8>(4i64);
+    relay put_u32(@typesec, pstart.count);
+    int64:ti = 0i64;
+    while (ti < pstart.count) decreases pstart.count - ti {
+        drop list_push(@typesec, 96u8);
+        int64:pn = pt.count - pstart[ti];
+        if (ti + 1i64 < pstart.count) { pn = pstart[ti + 1i64] - pstart[ti]; }
+        relay put_u32(@typesec, pn);
+        int64:k = 0i64;
+        while (k < pn) decreases pn - k {
+            drop list_push(@typesec, pt[pstart[ti] + k] =>! uint8);
+            k = k + 1i64;
+        }
+        int64:rn = rt.count - rstart[ti];
+        if (ti + 1i64 < rstart.count) { rn = rstart[ti + 1i64] - rstart[ti]; }
+        relay put_u32(@typesec, rn);
+        k = 0i64;
+        while (k < rn) decreases rn - k {
+            drop list_push(@typesec, rt[rstart[ti] + k] =>! uint8);
+            k = k + 1i64;
+        }
+        ti = ti + 1i64;
+    }
+    if (pstart.count > 0i64) { relay section(@out, 1u8, @typesec); }
+
+    List<uint8>:funcsec = raw list_init::<uint8>(2i64);
+    relay put_u32(@funcsec, func_ty.count);
+    ti = 0i64;
+    while (ti < func_ty.count) decreases func_ty.count - ti {
+        relay put_u32(@funcsec, func_ty[ti]);
+        ti = ti + 1i64;
+    }
+    if (func_ty.count > 0i64) { relay section(@out, 3u8, @funcsec); }
+
+    if (has_table != 0i64) {
+        List<uint8>:tabsec = raw list_init::<uint8>(2i64);
+        relay put_u32(@tabsec, 1i64);
+        drop list_push(@tabsec, 112u8);
+        if (table_has_max != 0i64) {
+            drop list_push(@tabsec, 1u8);
+            relay put_u32(@tabsec, table_min);
+            relay put_u32(@tabsec, table_max);
+        } else {
+            drop list_push(@tabsec, 0u8);
+            relay put_u32(@tabsec, table_min);
+        }
+        relay section(@out, 4u8, @tabsec);
+    }
+    if (has_mem != 0i64) {
+        List<uint8>:msec = raw list_init::<uint8>(2i64);
+        relay put_u32(@msec, 1i64);
+        if (mem_has_max != 0i64) {
+            drop list_push(@msec, 1u8);
+            relay put_u32(@msec, mem_min);
+            relay put_u32(@msec, mem_max);
+        } else {
+            drop list_push(@msec, 0u8);
+            relay put_u32(@msec, mem_min);
+        }
+        relay section(@out, 5u8, @msec);
+    }
+    if (global_n > 0i64) {
+        List<uint8>:gsec = raw list_init::<uint8>(2i64);
+        relay put_u32(@gsec, global_n);
+        ti = 0i64;
+        while (ti < globals.count) decreases globals.count - ti {
+            drop list_push(@gsec, globals[ti]);
+            ti = ti + 1i64;
+        }
+        relay section(@out, 6u8, @gsec);
+    }
+    if (export_names.count > 0i64) {
+        List<uint8>:esec = raw list_init::<uint8>(2i64);
+        relay put_u32(@esec, export_names.count);
+        ti = 0i64;
+        while (ti < export_names.count) decreases export_names.count - ti {
+            string:en = string_concat(export_names[ti], "");
+            relay put_u32(@esec, en.len);
+            int64:k = 0i64;
+            while (k < en.len) decreases en.len - k {
+                drop list_push(@esec, en.ptr[k]);
+                k = k + 1i64;
+            }
+            drop list_push(@esec, export_kind[ti] =>! uint8);
+            relay put_u32(@esec, export_idx[ti]);
+            ti = ti + 1i64;
+        }
+        relay section(@out, 7u8, @esec);
+    }
+    if (has_start != 0i64) {
+        List<uint8>:ssec = raw list_init::<uint8>(1i64);
+        relay put_u32(@ssec, start_fn);
+        relay section(@out, 8u8, @ssec);
+    }
+    if (elem_n > 0i64) {
+        List<uint8>:elsec = raw list_init::<uint8>(2i64);
+        relay put_u32(@elsec, elem_n);
+        ti = 0i64;
+        while (ti < elems.count) decreases elems.count - ti {
+            drop list_push(@elsec, elems[ti]);
+            ti = ti + 1i64;
+        }
+        relay section(@out, 9u8, @elsec);
+    }
+    if (func_ty.count > 0i64) {
+        List<uint8>:csec = raw list_init::<uint8>(4i64);
+        relay put_u32(@csec, func_ty.count);
+        ti = 0i64;
+        while (ti < func_ty.count) decreases func_ty.count - ti {
+            relay put_u32(@csec, body_n[ti]);
+            int64:k = 0i64;
+            while (k < body_n[ti]) decreases body_n[ti] - k {
+                drop list_push(@csec, bodies[body_at[ti] + k]);
+                k = k + 1i64;
+            }
+            ti = ti + 1i64;
+        }
+        relay section(@out, 10u8, @csec);
+    }
+    if (data_n > 0i64) {
+        List<uint8>:dsec = raw list_init::<uint8>(2i64);
+        relay put_u32(@dsec, data_n);
+        ti = 0i64;
+        while (ti < datas.count) decreases datas.count - ti {
+            drop list_push(@dsec, datas[ti]);
+            ti = ti + 1i64;
+        }
+        relay section(@out, 11u8, @dsec);
+    }
+    buffer:buf = buffer_new(out.count);
+    ti = 0i64;
+    while (ti < out.count) decreases out.count - ti {
+        buf[ti] = out[ti];
+        ti = ti + 1i64;
+    }
+    pass string_concat(string_from_bytes(buf.ptr, buf.len), "");
+};
+
+pub func:load_module = Module(move string:data) {
+    int64:text = 0i64;
+    if (data.len >= 4i64 && data.ptr[0i64] == 0u8 && data.ptr[1i64] == 97u8 && data.ptr[2i64] == 115u8 && data.ptr[3i64] == 109u8) {
+        text = 0i64;
+    } else {
+        Text:probe = Text{ src: string_concat(data, ""), at: 0i64 };
+        relay skip(@probe);
+        if (relay peek(@probe) == 40u8) { text = 1i64; }
+    }
+    if (text != 0i64) {
+        string:bin = relay text_to_wasm(move(data));
+        pass relay decode_module(move(bin));
+    }
+    pass relay decode_module(move(data));
+};

@@ -191,9 +191,17 @@ official commands passed: 18480
 official commands failed: 0
 official commands skipped: 0
 
-Text modules: each previously skipped command was run through wat2wasm 1.0.36.
-wat2wasm rejected all 430 text modules. None converted. Each rejected command is a pass for assert_malformed.
-The interpreter still has no Wasm text parser. A text module that wat2wasm accepts would be loaded as binary.
+Text parser: valid modules in samples/text, each compared with the wat2wasm binary on the same interpreter.
+arith.wat add 20 21 text i32 42 binary i32 42
+loop.wat sum 5 text i32 15 binary i32 15
+iff.wat pick 1 text i32 7 binary i32 7
+iff.wat pick 0 text i32 3 binary i32 3
+mem.wat storeload 305419896 text i32 305419896 binary i32 305419896
+folded.wat add 20 22 text i32 42 binary i32 42
+valid text cases: 5
+valid text failures: 0
+Official text commands: 430, all assert_malformed, loaded by the interpreter parser.
+Interpreter rejected: 430. Accepted: 0. None of these passes comes from wat2wasm.
 
 official Wasm past 1.0, spec tag wg-2.0, converted with wast2json 1.0.36
 i32 pass commands 459 fail 0 skipped 0

@@ -2,6 +2,7 @@ mod:wasm;
 use "../../../nitpick/lib/nio.npk".*;
 use "./decode.npk".*;
 use "./exec.npk".*;
+use "./text.npk".*;
 
 error:E9;
 
@@ -206,15 +207,15 @@ func:main = int32(cstring[]:argv) {
             string:host_again = string_concat(host_data, "");
             string:host_third = string_concat(host_data, "");
             string:share_script = move(share_got.value);
-            Result<Module>:host_decoded = decode_module(move(host_data));
+            Result<Module>:host_decoded = load_module(move(host_data));
             if (host_decoded.is_error) {
                 nio_line(@err, "bad wasm") ?| NIL;
                 nio_end(@err) ?| NIL;
                 exit 4i32;
             }
             Module:host = move(host_decoded.value);
-            Result<Module>:guest_a_decoded = decode_module(move(host_again));
-            Result<Module>:guest_b_decoded = decode_module(move(host_third));
+            Result<Module>:guest_a_decoded = load_module(move(host_again));
+            Result<Module>:guest_b_decoded = load_module(move(host_third));
             if (guest_a_decoded.is_error) {
                 nio_line(@err, "bad wasm") ?| NIL;
                 nio_end(@err) ?| NIL;
@@ -262,7 +263,7 @@ func:main = int32(cstring[]:argv) {
                         exit 3i32;
                     }
                     string:guest_data = move(guest_got.value);
-                    Result<Module>:guest_decoded = decode_module(move(guest_data));
+                    Result<Module>:guest_decoded = load_module(move(guest_data));
                     if (guest_decoded.is_error) {
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;
@@ -321,7 +322,7 @@ func:main = int32(cstring[]:argv) {
         }
         string:mod_data = move(mod_got.value);
         string:script = move(script_got.value);
-        Result<Module>:decoded_script = decode_module(move(mod_data));
+        Result<Module>:decoded_script = load_module(move(mod_data));
         if (decoded_script.is_error) {
             nio_line(@err, "decode") ?| NIL;
             nio_end(@err) ?| NIL;
@@ -387,7 +388,7 @@ func:main = int32(cstring[]:argv) {
     }
     string:data = move(got.value);
 
-    Result<Module>:decoded = decode_module(move(data));
+    Result<Module>:decoded = load_module(move(data));
     if (decoded.is_error) {
         nio_line(@err, "bad wasm") ?| NIL;
         nio_end(@out) ?| NIL;
@@ -425,6 +426,8 @@ func:failsafe = int32(Error:e) {
         (E9)                { exit 9i32; },
         (decode.E9)         { exit 9i32; },
         (decode.BadWasm)    { exit 4i32; },
+        (text.E9)           { exit 9i32; },
+        (text.BadWasm)      { exit 4i32; },
         (exec.E9)           { exit 9i32; },
         (exec.BadWasm)      { exit 4i32; },
         (exec.Trap)         { exit 6i32; },

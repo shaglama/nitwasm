@@ -106,16 +106,12 @@ def instantiate(module):
 
 
 def run_text(path):
-    """Convert a text module with wat2wasm. A rejected text module returns bad.
-    A converted module is then loaded by the binary interpreter."""
-    with tempfile.NamedTemporaryFile(suffix=".wasm", delete=False) as handle:
-        out = handle.name
-    proc = subprocess.run([str(WAT2WASM), str(path), "-o", out], capture_output=True, text=True)
-    if proc.returncode != 0:
-        Path(out).unlink(missing_ok=True)
-        return "bad", proc.stderr.strip()
-    code = instantiate(out)
-    Path(out).unlink(missing_ok=True)
+    """Load a text module with the interpreter's own parser.
+
+    Rejection by wat2wasm is not used. A module is ok only when the
+    interpreter accepts the text. Decode or validation failure is bad.
+    """
+    code = instantiate(path)
     if code == 0:
         return "ok", ""
     if code == 6:

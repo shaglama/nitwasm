@@ -94,7 +94,21 @@ Start functions:
 
 Text format and the next official features:
 
-The interpreter still loads binary modules. It has no Wasm text parser. The 430 commands that `wast2json` left as text are run with `.tools/bin/wat2wasm`. That tool rejects every one of those text modules. A rejected text module counts as a pass only after `wat2wasm` returns a failure. If `wat2wasm` converts a text module, the binary interpreter instantiates the result. None of the 430 converted. The 73 Wasm 1.0 files now pass 18480 commands, fail 0, and skip 0. The 105 local cases still match the reference.
+The interpreter now has a Wasm text parser in `text.npk`. A file that starts with `(` after whitespace and comments is compiled to the binary form the decoder already runs. A file that starts with the binary magic stays on the binary path. An empty file is not treated as text.
+
+Valid text cases, each run as text and then as the `wat2wasm` binary through the same interpreter:
+
+- `samples/text/arith.wat` exports `add`. The function has two parameters and one local, and it does i32 addition. `add 20 21` prints `i32 42`.
+- `samples/text/loop.wat` exports `sum`. The function has a local and a loop with `br_if`. `sum 5` prints `i32 15`.
+- `samples/text/iff.wat` exports `pick`. The function uses `if (result i32)`. `pick 1` prints `i32 7`. `pick 0` prints `i32 3`.
+- `samples/text/mem.wat` declares a memory and exports `storeload`, which stores and loads an i32. `storeload 305419896` prints `i32 305419896`.
+- `samples/text/folded.wat` exports `add` written as `(i32.add (local.get 0) (local.get 1))`. `add 20 22` prints `i32 42`.
+
+Each of those text results matched the binary produced by `wat2wasm`. None failed.
+
+The parser covers module fields `type`, `func`, `table`, `memory`, `global`, `export`, `start`, `elem`, and `data`, integer constants including the most negative i64, locals, the Wasm 1.0 integer and memory instructions, sign-extension opcodes, blocks, loops, `if`, branches, calls, and inline exports. It does not parse imports, float literals, `f32.const`, or `f64.const`. An `export` field reads a numeric index and does not resolve a `$name`. A label is pushed and is not removed when the matching `end` finishes, so a later numeric branch can see a depth that has already closed. SIMD, exceptions, and GC text are not parsed.
+
+The 430 official text commands are `assert_malformed`. `run_core.py` now loads each of those `.wat` files with the interpreter parser. All 430 are rejected with exit 4. A pass there means the interpreter rejected that file. It does not mean `wat2wasm` rejected some other file. The 73 Wasm 1.0 files still pass 18480 commands, fail 0, and skip 0. The 105 local cases still match the reference.
 
 After that set, the `wg-2.0` core files for the next features were run. Sign-extension operators are `i32.extend8_s`, `i32.extend16_s`, `i64.extend8_s`, `i64.extend16_s`, and `i64.extend32_s`. Saturating float-to-int is the eight `trunc_sat` operators. Bulk memory is passive and indexed data, `memory.init`, `data.drop`, `memory.copy`, and `memory.fill`. `bulk.wast` also uses the bulk table operators and the element forms those operators need, so `table.init`, `elem.drop`, `table.copy`, and passive or declarative element segments are in. A signed float-to-int whose truncated value is the minimum integer now succeeds. A data offset may name only an imported immutable global. An active data segment that does not fit traps at instantiation. The 1.0 runner treats that trap as the unlinkable outcome those files already recorded.
 

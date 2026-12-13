@@ -1,5 +1,6 @@
 mod:exec;
 use "./decode.npk".*;
+use "./text.npk".*;
 use "../../../nitpick/lib/nio.npk".*;
 
 error:E9;
@@ -3169,7 +3170,7 @@ pub func:run_store = List<string>(string:script) {
             Result<string>:got = read_file(cpath);
             if (got.is_error) { fail BadWasm; }
             string:data = move(got.value);
-            Result<Module>:decoded = decode_module(move(data));
+            Result<Module>:decoded = load_module(move(data));
             if (decoded.is_error) {
                 if (keep != 0i64) { fail BadWasm; }
                 drop list_push(@out, "bad");
