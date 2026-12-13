@@ -1,0 +1,4 @@
+npkc: .tools/bin/npkc
+host tool: .tools/wasm_make
+command: .tools/bin/npkbuild wasm.npk wasm
+npkbuild_exit=0

@@ -1,0 +1,20 @@
+module: samples/mvp_ints.wasm
+producer: .tools/wasm_make
+00000000: 0061 736d 0100 0000 0006 046e 616d 6501  .asm.......name.
+00000010: 0105 0160 0001 7f03 0706 0000 0000 0000  ...`............
+00000020: 0727 0605 636f 6e73 7400 0003 6164 6400  .'..const...add.
+00000030: 0103 7375 6200 0202 6571 0003 036e 6571  ..sub...eq...neq
+00000040: 0004 0464 6976 3000 050a 2e06 0400 412a  ...div0.......A*
+00000050: 0b07 0041 1441 166a 0b07 0041 3241 086b  ...A.A.j...A2A.k
+00000060: 0b07 0041 0941 0946 0b07 0041 0941 0846  ...A.A.F...A.A.F
+00000070: 0b07 0041 0741 006d 0b                   ...A.A.m.
+
+const exit=0 stdout=42 stderr=
+add exit=0 stdout=42 stderr=
+sub exit=0 stdout=42 stderr=
+eq exit=0 stdout=1 stderr=
+neq exit=0 stdout=0 stderr=
+div0 exit=6 stdout=trap stderr=
+
+missing exit=4 stderr=bad wasm 
+bad-magic exit=4 stderr=bad wasm 

@@ -1,0 +1,261 @@
+mod:decode;
+
+error:E9;
+error:BadWasm;
+
+// A decoded module. Lists own their contents. Code bodies are the bytes
+// between the local declarations and the end of each function body, with
+// the byte index of the first instruction.
+
+pub struct:FuncType = {
+    int64:params;
+    int64:rets;
+    int64:ret;
+};
+
+pub struct:Module = {
+    List<FuncType>:types;
+    List<int64>:funcs;
+    List<string>:names;
+    List<int64>:exports;
+    List<int64>:code_at;
+    List<int64>:code_len;
+    string:bytes;
+};
+
+pub func:byte_at = uint8(string:data, int64:at) {
+    if (at < 0i64 || at >= data.len) { fail BadWasm; }
+    pass data.ptr[at];
+};
+
+func:need = NIL(string:data, int64:at, int64:count) {
+    if (count < 0i64) { fail BadWasm; }
+    if (at < 0i64) { fail BadWasm; }
+    if (at + count > data.len) { fail BadWasm; }
+    pass NIL;
+};
+
+// Unsigned LEB128, at most five bytes, value fitting in 32 bits.
+func:read_u32 = int64(string:data, int64->:at) {
+    int64:value = 0i64;
+    int64:shift = 0i64;
+    int64:n = 0i64;
+    while (n < 5i64) decreases 5i64 - n {
+        uint8:b = relay byte_at(data, <-at);
+        (<-at) = (<-at) + 1i64;
+        int64:piece = (b & 127u8) => int64;
+        value = value | (piece << shift);
+        n = n + 1i64;
+        if ((b & 128u8) == 0u8) {
+            if (value > 4294967295i64) { fail BadWasm; }
+            pass value;
+        }
+        shift = shift + 7i64;
+    }
+    fail BadWasm;
+};
+
+// Signed LEB128 for i32.const. The ret is the 32-bit pattern in 0..2^32-1.
+pub func:read_i32 = int64(string:data, int64->:at) {
+    int64:value = 0i64;
+    int64:shift = 0i64;
+    int64:n = 0i64;
+    uint8:b = 0u8;
+    while (n < 5i64) decreases 5i64 - n {
+        b = relay byte_at(data, <-at);
+        (<-at) = (<-at) + 1i64;
+        int64:piece = (b & 127u8) => int64;
+        value = value | (piece << shift);
+        n = n + 1i64;
+        shift = shift + 7i64;
+        if ((b & 128u8) == 0u8) {
+            if (shift < 32i64 && (b & 64u8) != 0u8) {
+                value = value | ((0i64 - 1i64) << shift);
+            }
+            pass (value & 4294967295i64);
+        }
+    }
+    fail BadWasm;
+};
+
+func:slice_string = string(string:data, int64:at, int64:count) {
+    relay need(data, at, count);
+    buffer:blob = buffer_new(count);
+    int64:i = 0i64;
+    while (i < count) decreases count - i {
+        blob[i] = data.ptr[at + i];
+        i = i + 1i64;
+    }
+    pass (string_concat(string_from_bytes(blob.ptr, blob.len), ""));
+};
+
+func:skip_custom = NIL(string:data, int64->:at, int64:stop) {
+    int64:name_len = relay read_u32(data, at);
+    if ((<-at) + name_len > stop) { fail BadWasm; }
+    (<-at) = (<-at) + name_len;
+    (<-at) = stop;
+    pass NIL;
+};
+
+func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:types) {
+    int64:count = relay read_u32(data, at);
+    int64:i = 0i64;
+    while (i < count) decreases count - i {
+        uint8:form = relay byte_at(data, <-at);
+        (<-at) = (<-at) + 1i64;
+        if (form != 96u8) { fail BadWasm; }
+        int64:params = relay read_u32(data, at);
+        int64:p = 0i64;
+        while (p < params) decreases params - p {
+            uint8:vt = relay byte_at(data, <-at);
+            (<-at) = (<-at) + 1i64;
+            if (vt != 127u8 && vt != 126u8 && vt != 125u8 && vt != 124u8) { fail BadWasm; }
+            p = p + 1i64;
+        }
+        int64:rets = relay read_u32(data, at);
+        if (rets > 1i64) { fail BadWasm; }
+        int64:ret = 0i64 - 1i64;
+        if (rets == 1i64) {
+            uint8:vt = relay byte_at(data, <-at);
+            (<-at) = (<-at) + 1i64;
+            if (vt != 127u8 && vt != 126u8 && vt != 125u8 && vt != 124u8) { fail BadWasm; }
+            ret = vt => int64;
+        }
+        drop list_push(types, FuncType{ params: params, rets: rets, ret: ret });
+        i = i + 1i64;
+    }
+    if ((<-at) != stop) { fail BadWasm; }
+    pass NIL;
+};
+
+func:read_funcs = NIL(string:data, int64->:at, int64:stop, List<int64>->:funcs, int64:type_count) {
+    int64:count = relay read_u32(data, at);
+    int64:i = 0i64;
+    while (i < count) decreases count - i {
+        int64:ty = relay read_u32(data, at);
+        if (ty >= type_count) { fail BadWasm; }
+        drop list_push(funcs, ty);
+        i = i + 1i64;
+    }
+    if ((<-at) != stop) { fail BadWasm; }
+    pass NIL;
+};
+
+func:read_exports = NIL(string:data, int64->:at, int64:stop, List<string>->:names, List<int64>->:exports, int64:func_count) {
+    int64:count = relay read_u32(data, at);
+    int64:i = 0i64;
+    while (i < count) decreases count - i {
+        int64:name_len = relay read_u32(data, at);
+        string:name = relay slice_string(data, <-at, name_len);
+        (<-at) = (<-at) + name_len;
+        uint8:kind = relay byte_at(data, <-at);
+        (<-at) = (<-at) + 1i64;
+        int64:index = relay read_u32(data, at);
+        if (kind != 0u8) { fail BadWasm; }
+        if (index >= func_count) { fail BadWasm; }
+        drop list_push(names, move(name));
+        drop list_push(exports, index);
+        i = i + 1i64;
+    }
+    if ((<-at) != stop) { fail BadWasm; }
+    pass NIL;
+};
+
+func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at, List<int64>->:code_len, int64:func_count) {
+    int64:count = relay read_u32(data, at);
+    if (count != func_count) { fail BadWasm; }
+    int64:i = 0i64;
+    while (i < count) decreases count - i {
+        int64:size = relay read_u32(data, at);
+        int64:body = <-at;
+        if (body + size > stop) { fail BadWasm; }
+        int64:locals = relay read_u32(data, at);
+        int64:k = 0i64;
+        while (k < locals) decreases locals - k {
+            discard(relay read_u32(data, at));
+            uint8:vt = relay byte_at(data, <-at);
+            (<-at) = (<-at) + 1i64;
+            if (vt != 127u8 && vt != 126u8 && vt != 125u8 && vt != 124u8) { fail BadWasm; }
+            k = k + 1i64;
+        }
+        if ((<-at) > body + size) { fail BadWasm; }
+        drop list_push(code_at, <-at);
+        drop list_push(code_len, (body + size) - (<-at));
+        (<-at) = body + size;
+        i = i + 1i64;
+    }
+    if ((<-at) != stop) { fail BadWasm; }
+    pass NIL;
+};
+
+pub func:decode_module = Module(move string:data) {
+    if (data.len < 8i64) { fail BadWasm; }
+    if (data.ptr[0i64] != 0u8) { fail BadWasm; }
+    if (data.ptr[1i64] != 97u8) { fail BadWasm; }
+    if (data.ptr[2i64] != 115u8) { fail BadWasm; }
+    if (data.ptr[3i64] != 109u8) { fail BadWasm; }
+    if (data.ptr[4i64] != 1u8) { fail BadWasm; }
+    if (data.ptr[5i64] != 0u8) { fail BadWasm; }
+    if (data.ptr[6i64] != 0u8) { fail BadWasm; }
+    if (data.ptr[7i64] != 0u8) { fail BadWasm; }
+
+    List<FuncType>:types = raw list_init::<FuncType>(4i64);
+    List<int64>:funcs = raw list_init::<int64>(4i64);
+    List<string>:names = raw list_init::<string>(4i64);
+    List<int64>:exports = raw list_init::<int64>(4i64);
+    List<int64>:code_at = raw list_init::<int64>(4i64);
+    List<int64>:code_len = raw list_init::<int64>(4i64);
+
+    int64:at = 8i64;
+    int64:seen_type = 0i64;
+    int64:seen_func = 0i64;
+    int64:seen_export = 0i64;
+    int64:seen_code = 0i64;
+    while (at < data.len) decreases data.len - at {
+        uint8:id = relay byte_at(data, at);
+        at = at + 1i64;
+        int64:size = relay read_u32(data, @at);
+        int64:stop = at + size;
+        if (stop > data.len) { fail BadWasm; }
+        if (id == 0u8) {
+            relay skip_custom(data, @at, stop);
+        } else {
+            if (id == 1u8) {
+                if (seen_type != 0i64) { fail BadWasm; }
+                relay read_types(data, @at, stop, @types);
+                seen_type = 1i64;
+            } else {
+                if (id == 3u8) {
+                    if (seen_func != 0i64) { fail BadWasm; }
+                    relay read_funcs(data, @at, stop, @funcs, types.count);
+                    seen_func = 1i64;
+                } else {
+                    if (id == 7u8) {
+                        if (seen_export != 0i64) { fail BadWasm; }
+                        relay read_exports(data, @at, stop, @names, @exports, funcs.count);
+                        seen_export = 1i64;
+                    } else {
+                        if (id == 10u8) {
+                            if (seen_code != 0i64) { fail BadWasm; }
+                            relay read_code(data, @at, stop, @code_at, @code_len, funcs.count);
+                            seen_code = 1i64;
+                        } else {
+                            fail BadWasm;
+                        }
+                    }
+                }
+            }
+        }
+        at = stop;
+    }
+    if (seen_type == 0i64 || seen_func == 0i64 || seen_code == 0i64) { fail BadWasm; }
+    pass Module{
+        types: move(types),
+        funcs: move(funcs),
+        names: move(names),
+        exports: move(exports),
+        code_at: move(code_at),
+        code_len: move(code_len),
+        bytes: move(data)
+    };
+};

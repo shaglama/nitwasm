@@ -1,0 +1,121 @@
+mod:wasm;
+use "../../../nitpick/lib/nio.npk".*;
+use "./decode.npk".*;
+use "./exec.npk".*;
+
+error:E9;
+
+func:decimal = string(int64:bits) {
+    int64:value = bits;
+    bool:neg = false;
+    if (bits >= 2147483648i64) {
+        value = bits - 4294967296i64;
+    }
+    if (value < 0i64) {
+        neg = true;
+        value = 0i64 - value;
+    }
+    buffer:digits = buffer_new(12i64);
+    int64:n = 0i64;
+    if (value == 0i64) {
+        digits[0i64] = 48u8;
+        n = 1i64;
+    } else {
+        int64:tmp = value;
+        while (tmp > 0i64) decreases tmp {
+            int64:digit = tmp % 10i64;
+            digits[n] = (digit =>! uint8) +% 48u8;
+            n = n + 1i64;
+            tmp = tmp / 10i64;
+        }
+    }
+    int64:width = n;
+    if (neg) { width = n + 1i64; }
+    buffer:shown = buffer_new(width);
+    int64:at = 0i64;
+    if (neg) {
+        shown[0i64] = 45u8;
+        at = 1i64;
+    }
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        shown[at + i] = digits[(n - 1i64) - i];
+        i = i + 1i64;
+    }
+    pass (string_concat(string_from_bytes(shown.ptr, shown.len), ""));
+};
+
+func:main = int32(cstring[]:argv) {
+    NioW:out = raw nio_stdout();
+    NioW:err = raw nio_stderr();
+
+    if (argv.len != 3i64) {
+        nio_line(@err, "usage: wasm FILE NAME") ?| NIL;
+        nio_end(@err) ?| NIL;
+        exit 2i32;
+    }
+
+    string:path = string_from_bytes(argv[1i64].ptr, argv[1i64].len);
+    string:name = string_from_bytes(argv[2i64].ptr, argv[2i64].len);
+    cstring:in_c = to_cstring(path) ?! E9;
+    Result<string>:got = read_file(in_c);
+    if (got.is_error) {
+        nio_line(@err, "could not read the file") ?| NIL;
+        nio_end(@err) ?| NIL;
+        exit 3i32;
+    }
+    string:data = move(got.value);
+
+    Result<Module>:decoded = decode_module(move(data));
+    if (decoded.is_error) {
+        nio_line(@err, "bad wasm") ?| NIL;
+        nio_end(@out) ?| NIL;
+        nio_end(@err) ?| NIL;
+        exit 4i32;
+    }
+    Module:module = move(decoded.value);
+    Result<int64>:ran = run_export(@module, name);
+    if (ran.is_error) {
+        if (ran.err == Trap) {
+            nio_line(@out, "trap") ?| NIL;
+            nio_end(@out) ?| NIL;
+            nio_end(@err) ?| NIL;
+            exit 6i32;
+        }
+        nio_line(@err, "bad wasm") ?| NIL;
+        nio_end(@out) ?| NIL;
+        nio_end(@err) ?| NIL;
+        exit 4i32;
+    }
+    string:shown = decimal(ran.value) ?! E9;
+    nio_line(@out, shown) ?! E9;
+    nio_end(@out) ?! E9;
+    nio_end(@err) ?| NIL;
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (decode.E9)         { exit 9i32; },
+        (decode.BadWasm)    { exit 4i32; },
+        (exec.E9)           { exit 9i32; },
+        (exec.BadWasm)      { exit 4i32; },
+        (exec.Trap)         { exit 6i32; },
+        (LimitViolated)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (OutOfBounds)       { exit 92i32; },
+        (DecreasesViolated) { exit 93i32; },
+        (HeapOom)           { exit 94i32; },
+        (HeapBadRequest)    { exit 95i32; },
+        (Unreachable)       { exit 96i32; },
+        (WildLeak)          { exit 97i32; },
+        (StackExhausted)    { exit 98i32; },
+        (MachineFault)      { exit 99i32; },
+        (ShiftRange)        { exit 100i32; },
+        (DivByZero)         { exit 101i32; },
+        (DivOverflow)       { exit 102i32; },
+        (*)                 { exit 103i32; }
+    }
+    exit 103i32;
+};

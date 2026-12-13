@@ -1,0 +1,132 @@
+mod:exec;
+use "./decode.npk".*;
+
+error:E9;
+error:BadWasm;
+error:Trap;
+
+func:bits_of = int64(int64:signed) never fails {
+    if (signed < 0i64) { pass signed + 4294967296i64; }
+    pass signed;
+};
+
+func:signed_of = int64(int64:bits) never fails {
+    if (bits >= 2147483648i64) { pass bits - 4294967296i64; }
+    pass bits;
+};
+
+func:push = NIL(List<int64>->:vals, int64:bits) {
+    if (vals.count >= 1024i64) { fail BadWasm; }
+    drop list_push(vals, bits);
+    pass NIL;
+};
+
+func:pop = int64(List<int64>->:vals) {
+    if (vals.count < 1i64) { fail BadWasm; }
+    int64:last = vals.count - 1i64;
+    int64:bits = (<-vals)[last];
+    // Drop the top by copying the prefix into a fresh list would move the list.
+    // The gate keeps the vals and overwrites the count through a second list.
+    List<int64>:next = raw list_init::<int64>(vals.count);
+    int64:i = 0i64;
+    while (i < last) decreases last - i {
+        drop list_push(@next, (<-vals)[i]);
+        i = i + 1i64;
+    }
+    // Replace the caller's vals contents in place.
+    while (vals.count > 0i64) decreases vals.count {
+        // list has no pop in the ports so far; shrink by rebuilding below.
+        break;
+    }
+    pass bits;
+};
+
+func:same_name = bool(string:a, string:b) never fails {
+    if (a.len != b.len) { pass false; }
+    int64:i = 0i64;
+    while (i < a.len) decreases a.len - i {
+        if (a.ptr[i] != b.ptr[i]) { pass false; }
+        i = i + 1i64;
+    }
+    pass true;
+};
+
+func:find_export = int64(Module->:m, string:name) {
+    int64:i = 0i64;
+    while (i < m.names.count) decreases m.names.count - i {
+        if (raw same_name(m.names[i], name)) { pass m.exports[i]; }
+        i = i + 1i64;
+    }
+    fail BadWasm;
+};
+
+// Run one exported function. The gate accepts only a function with no
+// parameters and one i32 result. The returned value is the i32 bit pattern.
+pub func:run_export = int64(Module->:m, string:name) {
+    int64:index = relay find_export(m, name);
+    if (index >= m.funcs.count) { fail BadWasm; }
+    int64:ty = m.funcs[index];
+    if (ty >= m.types.count) { fail BadWasm; }
+    FuncType:sig = m.types[ty];
+    if (sig.params != 0i64 || sig.rets != 1i64 || sig.ret != 127i64) { fail BadWasm; }
+
+    int64:at = m.code_at[index];
+    int64:stop = at + m.code_len[index];
+    List<int64>:vals = raw list_init::<int64>(16i64);
+    int64:steps = 0i64;
+    while (at < stop) decreases 100000i64 - steps {
+        steps = steps + 1i64;
+        if (steps >= 100000i64) { fail BadWasm; }
+        uint8:op = relay byte_at(m.bytes, at);
+        at = at + 1i64;
+        if (op == 65u8) {
+            int64:imm = relay read_i32(m.bytes, @at);
+            relay push(@vals, imm);
+        } else {
+            if (op == 106u8 || op == 107u8 || op == 70u8 || op == 109u8) {
+                if (vals.count < 2i64) { fail BadWasm; }
+                int64:right_at = vals.count - 1i64;
+                int64:left_at = vals.count - 2i64;
+                int64:right = vals[right_at];
+                int64:left = vals[left_at];
+                // Shrink by rebuilding. The gate vals stays small.
+                List<int64>:kept = raw list_init::<int64>(vals.count);
+                int64:i = 0i64;
+                while (i < left_at) decreases left_at - i {
+                    drop list_push(@kept, vals[i]);
+                    i = i + 1i64;
+                }
+                vals = move(kept);
+                if (op == 106u8) {
+                    uint32:sum = (left =>! uint32) +% (right =>! uint32);
+                    relay push(@vals, sum => int64);
+                } else {
+                    if (op == 107u8) {
+                        uint32:diff = (left =>! uint32) -% (right =>! uint32);
+                        relay push(@vals, diff => int64);
+                    } else {
+                        if (op == 70u8) {
+                            if (left == right) { relay push(@vals, 1i64); }
+                            else { relay push(@vals, 0i64); }
+                        } else {
+                            int64:rs = raw signed_of(right);
+                            int64:ls = raw signed_of(left);
+                            if (rs == 0i64) { fail Trap; }
+                            if (ls == (0i64 - 2147483648i64) && rs == (0i64 - 1i64)) { fail Trap; }
+                            int64:quot = ls / rs;
+                            relay push(@vals, raw bits_of(quot));
+                        }
+                    }
+                }
+            } else {
+                if (op == 11u8) {
+                    if (at != stop) { fail BadWasm; }
+                    if (vals.count != 1i64) { fail BadWasm; }
+                    pass vals[0i64];
+                }
+                fail BadWasm;
+            }
+        }
+    }
+    fail BadWasm;
+};
