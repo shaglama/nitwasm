@@ -8,7 +8,7 @@ A failed cast traps. The call-depth limit is 200. A deeper recursive call report
 
 The 73 Wasm 1.0 files still pass 18480 commands with `--wasm1`. The 105 local cases still match. The five text samples still match. The past-1.0 files still pass 6412 commands with `--post`. The multi-value and reference slice still passes 1403 commands with `--post`. The SIMD files still pass 25514 commands. The exception files still pass 84 commands. No compiler bug appeared. The port still uses no `wild`.
 
-Landed features are Wasm 1.0, the text parser, sign-extension, saturating float-to-int, bulk memory and bulk tables, multi-value, `funcref` and `externref`, `table.grow`, `table.size`, SIMD, exceptions, tail calls, and GC. Still out: threads. The text parser still does not read SIMD, exception, or GC syntax.
+Landed features are Wasm 1.0, the text parser, sign-extension, saturating float-to-int, bulk memory and bulk tables, multi-value, `funcref` and `externref`, `table.grow`, `table.size`, SIMD, exceptions, and GC. Still out: threads. The text parser still does not read SIMD, exception, or GC syntax.
 
 Exceptions are in, and they run only with `--post`. The legacy proposal is the one this turn implements: a tag, `try`, `catch`, `catch_all`, `delegate`, `throw`, and `rethrow`. A throw with no handler traps. Wasm 1.0 mode rejects a tag section, a tag import, and the exception opcodes. `throw.0.wasm` exits 4 under `--wasm1` and under the default mode. The same module loads with `--post`. `throw-if i32 10` prints `trap`.
 
