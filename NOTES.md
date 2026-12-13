@@ -1,19 +1,36 @@
 # WebAssembly notes
 
-First gate. The module is `samples/mvp_ints.wasm`, written by `.tools/wasm_make`.
+Reference for this turn: `.tools/wasm_ref`, built from `wasm_ref.c`. Modules come from `.tools/wasm_suite`.
 
-Reference read: `.tools/wac-src`. The interpreter is Nitpick. It does not call wac.
+`output/runs.txt` has 40 cases. All 40 match the reference on exit status and printed result.
 
-From `output/runs.txt`:
+First gate, still matching:
 
-- `const` printed 42 and exited 0.
-- `add` printed 42 and exited 0.
-- `sub` printed 42 and exited 0.
-- `eq` printed 1 and exited 0.
-- `neq` printed 0 and exited 0.
-- `div0` printed `trap` and exited 6.
-- A missing export and a file with bad magic both exited 4.
+- `mvp_ints.wasm` const, add, sub, eq, and neq print 42, 42, 42, 1, and 0.
+- `div0` prints `trap` and exits 6.
 
-The module has a custom `name` section, which decode skips. Sections this gate does not run yet are refused.
+Integer ops in `ints.wasm`:
 
-`result` and `stack` cannot name a binding. The type field is `ret`, and the value stack is `vals`. That is a stated rule, not a compiler bug.
+- i32 mul, div_s, div_u, rem_s, rem_u, and, or, xor, shl, shr_s, shr_u, rotl, rotr, eqz, lt_s, and clz match.
+- i32 div by zero, rem by zero, and `INT_MIN / -1` trap.
+- i64 add, mul, div_s, shl, shr_s, lt_s, and eqz match.
+- i64 div by zero traps.
+
+Control in `control.wasm`:
+
+- `nested` returns 7 from a branch out of an inner block.
+- `counted` runs a loop and returns 10.
+- `iff` takes the else arm and returns 4.
+- `called` calls a second function and returns 42.
+- `early` returns 9 from inside a block.
+
+Refusals:
+
+- `bad_br.wasm` branches to a label that does not exist. Both exit 4.
+- `bad_type.wasm` feeds i64 values to `i32.add`. Both exit 4.
+
+No trap or refusal disagreed with the reference.
+
+Floats, memory, and tables are still outside this gate. A step budget of 1000000 stops a runaway loop. The suite loops finish well inside that budget.
+
+Compiler refusals during the build were stated rules: a 64-bit literal cannot spell 2^63, `move` needs a named place, and a narrowing conversion needs `=>!`. None of those was a compiler bug. The port uses no `wild`.

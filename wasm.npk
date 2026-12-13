@@ -45,6 +45,40 @@ func:decimal = string(int64:bits) {
     pass (string_concat(string_from_bytes(shown.ptr, shown.len), ""));
 };
 
+func:decimal64 = string(int64:value) {
+    bool:neg = value < 0i64;
+    uint64:mag = value =>! uint64;
+    if (neg) { mag = (0u64 -% mag); }
+    buffer:digits = buffer_new(20i64);
+    int64:n = 0i64;
+    if (mag == 0u64) {
+        digits[0i64] = 48u8;
+        n = 1i64;
+    } else {
+        uint64:tmp = mag;
+        while (tmp > 0u64) decreases tmp {
+            uint64:digit = tmp % 10u64;
+            digits[n] = (digit =>! uint8) +% 48u8;
+            n = n + 1i64;
+            tmp = tmp / 10u64;
+        }
+    }
+    int64:width = n;
+    if (neg) { width = n + 1i64; }
+    buffer:shown = buffer_new(width);
+    int64:at = 0i64;
+    if (neg) {
+        shown[0i64] = 45u8;
+        at = 1i64;
+    }
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        shown[at + i] = digits[(n - 1i64) - i];
+        i = i + 1i64;
+    }
+    pass (string_concat(string_from_bytes(shown.ptr, shown.len), ""));
+};
+
 func:main = int32(cstring[]:argv) {
     NioW:out = raw nio_stdout();
     NioW:err = raw nio_stderr();
@@ -87,7 +121,9 @@ func:main = int32(cstring[]:argv) {
         nio_end(@err) ?| NIL;
         exit 4i32;
     }
+    int64:ret = export_ret(@module, name) ?! E9;
     string:shown = decimal(ran.value) ?! E9;
+    if (ret == 126i64) { shown = decimal64(ran.value) ?! E9; }
     nio_line(@out, shown) ?! E9;
     nio_end(@out) ?! E9;
     nio_end(@err) ?| NIL;

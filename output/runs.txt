@@ -1,20 +1,44 @@
-module: samples/mvp_ints.wasm
-producer: .tools/wasm_make
-00000000: 0061 736d 0100 0000 0006 046e 616d 6501  .asm.......name.
-00000010: 0105 0160 0001 7f03 0706 0000 0000 0000  ...`............
-00000020: 0727 0605 636f 6e73 7400 0003 6164 6400  .'..const...add.
-00000030: 0103 7375 6200 0202 6571 0003 036e 6571  ..sub...eq...neq
-00000040: 0004 0464 6976 3000 050a 2e06 0400 412a  ...div0.......A*
-00000050: 0b07 0041 1441 166a 0b07 0041 3241 086b  ...A.A.j...A2A.k
-00000060: 0b07 0041 0941 0946 0b07 0041 0941 0846  ...A.A.F...A.A.F
-00000070: 0b07 0041 0741 006d 0b                   ...A.A.m.
+mvp_ints.wasm const match port_exit=0 ref_exit=0 port='42' ref='42'
+mvp_ints.wasm add match port_exit=0 ref_exit=0 port='42' ref='42'
+mvp_ints.wasm sub match port_exit=0 ref_exit=0 port='42' ref='42'
+mvp_ints.wasm eq match port_exit=0 ref_exit=0 port='1' ref='1'
+mvp_ints.wasm neq match port_exit=0 ref_exit=0 port='0' ref='0'
+mvp_ints.wasm div0 match port_exit=6 ref_exit=6 port='trap' ref='trap'
+ints.wasm mul match port_exit=0 ref_exit=0 port='42' ref='42'
+ints.wasm divs match port_exit=0 ref_exit=0 port='-6' ref='-6'
+ints.wasm divu match port_exit=0 ref_exit=0 port='2147483647' ref='2147483647'
+ints.wasm rems match port_exit=0 ref_exit=0 port='-2' ref='-2'
+ints.wasm remu match port_exit=0 ref_exit=0 port='0' ref='0'
+ints.wasm and match port_exit=0 ref_exit=0 port='8' ref='8'
+ints.wasm or match port_exit=0 ref_exit=0 port='14' ref='14'
+ints.wasm xor match port_exit=0 ref_exit=0 port='6' ref='6'
+ints.wasm shl match port_exit=0 ref_exit=0 port='16' ref='16'
+ints.wasm shrs match port_exit=0 ref_exit=0 port='-4' ref='-4'
+ints.wasm shru match port_exit=0 ref_exit=0 port='1073741820' ref='1073741820'
+ints.wasm rotl match port_exit=0 ref_exit=0 port='878082066' ref='878082066'
+ints.wasm rotr match port_exit=0 ref_exit=0 port='2014458966' ref='2014458966'
+ints.wasm eqz match port_exit=0 ref_exit=0 port='1' ref='1'
+ints.wasm lt match port_exit=0 ref_exit=0 port='1' ref='1'
+ints.wasm clz match port_exit=0 ref_exit=0 port='31' ref='31'
+ints.wasm div0 match port_exit=6 ref_exit=6 port='trap' ref='trap'
+ints.wasm rem0 match port_exit=6 ref_exit=6 port='trap' ref='trap'
+ints.wasm divov match port_exit=6 ref_exit=6 port='trap' ref='trap'
+ints.wasm i64add match port_exit=0 ref_exit=0 port='42' ref='42'
+ints.wasm i64mul match port_exit=0 ref_exit=0 port='42' ref='42'
+ints.wasm i64divs match port_exit=0 ref_exit=0 port='-6' ref='-6'
+ints.wasm i64shl match port_exit=0 ref_exit=0 port='16' ref='16'
+ints.wasm i64shr_s match port_exit=0 ref_exit=0 port='-4' ref='-4'
+ints.wasm i64lt match port_exit=0 ref_exit=0 port='1' ref='1'
+ints.wasm i64eqz match port_exit=0 ref_exit=0 port='1' ref='1'
+ints.wasm i64div0 match port_exit=6 ref_exit=6 port='trap' ref='trap'
+control.wasm nested match port_exit=0 ref_exit=0 port='7' ref='7'
+control.wasm counted match port_exit=0 ref_exit=0 port='10' ref='10'
+control.wasm iff match port_exit=0 ref_exit=0 port='4' ref='4'
+control.wasm called match port_exit=0 ref_exit=0 port='42' ref='42'
+control.wasm early match port_exit=0 ref_exit=0 port='9' ref='9'
+bad_br.wasm run match port_exit=4 ref_exit=4 port='' ref=''
+bad_type.wasm run match port_exit=4 ref_exit=4 port='' ref=''
 
-const exit=0 stdout=42 stderr=
-add exit=0 stdout=42 stderr=
-sub exit=0 stdout=42 stderr=
-eq exit=0 stdout=1 stderr=
-neq exit=0 stdout=0 stderr=
-div0 exit=6 stdout=trap stderr=
-
-missing exit=4 stderr=bad wasm 
-bad-magic exit=4 stderr=bad wasm 
+cases: 40
+matches: 40
+differences: 0

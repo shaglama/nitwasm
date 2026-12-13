@@ -20,6 +20,11 @@ pub struct:Module = {
     List<int64>:exports;
     List<int64>:code_at;
     List<int64>:code_len;
+    List<int64>:param_ty;
+    List<int64>:type_at;
+    List<int64>:local_ty;
+    List<int64>:local_at;
+    List<int64>:local_n;
     string:bytes;
 };
 
@@ -36,7 +41,7 @@ func:need = NIL(string:data, int64:at, int64:count) {
 };
 
 // Unsigned LEB128, at most five bytes, value fitting in 32 bits.
-func:read_u32 = int64(string:data, int64->:at) {
+pub func:read_u32 = int64(string:data, int64->:at) {
     int64:value = 0i64;
     int64:shift = 0i64;
     int64:n = 0i64;
@@ -97,7 +102,30 @@ func:skip_custom = NIL(string:data, int64->:at, int64:stop) {
     pass NIL;
 };
 
-func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:types) {
+// Signed LEB128 for i64.const. The result is the signed 64-bit value.
+pub func:read_i64 = int64(string:data, int64->:at) {
+    int64:value = 0i64;
+    int64:shift = 0i64;
+    int64:n = 0i64;
+    uint8:b = 0u8;
+    while (n < 10i64) decreases 10i64 - n {
+        b = relay byte_at(data, <-at);
+        (<-at) = (<-at) + 1i64;
+        int64:piece = (b & 127u8) => int64;
+        value = value | (piece << shift);
+        n = n + 1i64;
+        shift = shift + 7i64;
+        if ((b & 128u8) == 0u8) {
+            if (shift < 64i64 && (b & 64u8) != 0u8) {
+                value = value | ((0i64 - 1i64) << shift);
+            }
+            pass value;
+        }
+    }
+    fail BadWasm;
+};
+
+func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:types, List<int64>->:param_ty, List<int64>->:type_at) {
     int64:count = relay read_u32(data, at);
     int64:i = 0i64;
     while (i < count) decreases count - i {
@@ -105,11 +133,13 @@ func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:type
         (<-at) = (<-at) + 1i64;
         if (form != 96u8) { fail BadWasm; }
         int64:params = relay read_u32(data, at);
+        drop list_push(type_at, param_ty.count);
         int64:p = 0i64;
         while (p < params) decreases params - p {
             uint8:vt = relay byte_at(data, <-at);
             (<-at) = (<-at) + 1i64;
             if (vt != 127u8 && vt != 126u8 && vt != 125u8 && vt != 124u8) { fail BadWasm; }
+            drop list_push(param_ty, vt => int64);
             p = p + 1i64;
         }
         int64:rets = relay read_u32(data, at);
@@ -161,7 +191,7 @@ func:read_exports = NIL(string:data, int64->:at, int64:stop, List<string>->:name
     pass NIL;
 };
 
-func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at, List<int64>->:code_len, int64:func_count) {
+func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at, List<int64>->:code_len, int64:func_count, List<FuncType>->:types, List<int64>->:funcs, List<int64>->:param_ty, List<int64>->:type_at, List<int64>->:local_ty, List<int64>->:local_at, List<int64>->:local_n) {
     int64:count = relay read_u32(data, at);
     if (count != func_count) { fail BadWasm; }
     int64:i = 0i64;
@@ -169,15 +199,30 @@ func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at,
         int64:size = relay read_u32(data, at);
         int64:body = <-at;
         if (body + size > stop) { fail BadWasm; }
+        drop list_push(local_at, local_ty.count);
+        int64:ty = (<-funcs)[i];
+        FuncType:sig = (<-types)[ty];
+        int64:base = (<-type_at)[ty];
+        int64:p = 0i64;
+        while (p < sig.params) decreases sig.params - p {
+            drop list_push(local_ty, (<-param_ty)[base + p]);
+            p = p + 1i64;
+        }
         int64:locals = relay read_u32(data, at);
         int64:k = 0i64;
         while (k < locals) decreases locals - k {
-            discard(relay read_u32(data, at));
+            int64:many = relay read_u32(data, at);
             uint8:vt = relay byte_at(data, <-at);
             (<-at) = (<-at) + 1i64;
             if (vt != 127u8 && vt != 126u8 && vt != 125u8 && vt != 124u8) { fail BadWasm; }
+            int64:nloc = 0i64;
+            while (nloc < many) decreases many - nloc {
+                drop list_push(local_ty, vt => int64);
+                nloc = nloc + 1i64;
+            }
             k = k + 1i64;
         }
+        drop list_push(local_n, local_ty.count - (<-local_at)[i]);
         if ((<-at) > body + size) { fail BadWasm; }
         drop list_push(code_at, <-at);
         drop list_push(code_len, (body + size) - (<-at));
@@ -205,6 +250,11 @@ pub func:decode_module = Module(move string:data) {
     List<int64>:exports = raw list_init::<int64>(4i64);
     List<int64>:code_at = raw list_init::<int64>(4i64);
     List<int64>:code_len = raw list_init::<int64>(4i64);
+    List<int64>:param_ty = raw list_init::<int64>(4i64);
+    List<int64>:type_at = raw list_init::<int64>(4i64);
+    List<int64>:local_ty = raw list_init::<int64>(4i64);
+    List<int64>:local_at = raw list_init::<int64>(4i64);
+    List<int64>:local_n = raw list_init::<int64>(4i64);
 
     int64:at = 8i64;
     int64:seen_type = 0i64;
@@ -222,7 +272,7 @@ pub func:decode_module = Module(move string:data) {
         } else {
             if (id == 1u8) {
                 if (seen_type != 0i64) { fail BadWasm; }
-                relay read_types(data, @at, stop, @types);
+                relay read_types(data, @at, stop, @types, @param_ty, @type_at);
                 seen_type = 1i64;
             } else {
                 if (id == 3u8) {
@@ -237,7 +287,7 @@ pub func:decode_module = Module(move string:data) {
                     } else {
                         if (id == 10u8) {
                             if (seen_code != 0i64) { fail BadWasm; }
-                            relay read_code(data, @at, stop, @code_at, @code_len, funcs.count);
+                            relay read_code(data, @at, stop, @code_at, @code_len, funcs.count, @types, @funcs, @param_ty, @type_at, @local_ty, @local_at, @local_n);
                             seen_code = 1i64;
                         } else {
                             fail BadWasm;
@@ -256,6 +306,11 @@ pub func:decode_module = Module(move string:data) {
         exports: move(exports),
         code_at: move(code_at),
         code_len: move(code_len),
+        param_ty: move(param_ty),
+        type_at: move(type_at),
+        local_ty: move(local_ty),
+        local_at: move(local_at),
+        local_n: move(local_n),
         bytes: move(data)
     };
 };

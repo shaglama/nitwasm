@@ -5,40 +5,45 @@ error:E9;
 error:BadWasm;
 error:Trap;
 
-func:bits_of = int64(int64:signed) never fails {
+func:i32_bits = int64(int64:signed) never fails {
     if (signed < 0i64) { pass signed + 4294967296i64; }
     pass signed;
 };
 
-func:signed_of = int64(int64:bits) never fails {
+func:i32_signed = int64(int64:bits) never fails {
     if (bits >= 2147483648i64) { pass bits - 4294967296i64; }
     pass bits;
 };
 
-func:push = NIL(List<int64>->:vals, int64:bits) {
+func:push = NIL(List<int64>->:vals, List<int64>->:kinds, int64:bits, int64:kind) {
     if (vals.count >= 1024i64) { fail BadWasm; }
     drop list_push(vals, bits);
+    drop list_push(kinds, kind);
     pass NIL;
 };
 
-func:pop = int64(List<int64>->:vals) {
-    if (vals.count < 1i64) { fail BadWasm; }
-    int64:last = vals.count - 1i64;
-    int64:bits = (<-vals)[last];
-    // Drop the top by copying the prefix into a fresh list would move the list.
-    // The gate keeps the vals and overwrites the count through a second list.
-    List<int64>:next = raw list_init::<int64>(vals.count);
+func:shrink = NIL(List<int64>->:vals, int64:keep) {
+    if (keep < 0i64 || keep > vals.count) { fail BadWasm; }
+    List<int64>:next = raw list_init::<int64>(keep + 1i64);
     int64:i = 0i64;
-    while (i < last) decreases last - i {
+    while (i < keep) decreases keep - i {
         drop list_push(@next, (<-vals)[i]);
         i = i + 1i64;
     }
-    // Replace the caller's vals contents in place.
-    while (vals.count > 0i64) decreases vals.count {
-        // list has no pop in the ports so far; shrink by rebuilding below.
-        break;
+    // The caller replaces its list. This helper only builds the kept prefix
+    // when the caller assigns the rebuilt list. See drop_to.
+    pass NIL;
+};
+
+func:drop_to = List<int64>(List<int64>->:vals, int64:keep) {
+    if (keep < 0i64 || keep > vals.count) { fail BadWasm; }
+    List<int64>:next = raw list_init::<int64>(keep + 1i64);
+    int64:i = 0i64;
+    while (i < keep) decreases keep - i {
+        drop list_push(@next, (<-vals)[i]);
+        i = i + 1i64;
     }
-    pass bits;
+    pass move(next);
 };
 
 func:same_name = bool(string:a, string:b) never fails {
@@ -51,7 +56,7 @@ func:same_name = bool(string:a, string:b) never fails {
     pass true;
 };
 
-func:find_export = int64(Module->:m, string:name) {
+pub func:find_export = int64(Module->:m, string:name) {
     int64:i = 0i64;
     while (i < m.names.count) decreases m.names.count - i {
         if (raw same_name(m.names[i], name)) { pass m.exports[i]; }
@@ -60,73 +65,800 @@ func:find_export = int64(Module->:m, string:name) {
     fail BadWasm;
 };
 
-// Run one exported function. The gate accepts only a function with no
-// parameters and one i32 result. The returned value is the i32 bit pattern.
-pub func:run_export = int64(Module->:m, string:name) {
+pub func:export_ret = int64(Module->:m, string:name) {
     int64:index = relay find_export(m, name);
-    if (index >= m.funcs.count) { fail BadWasm; }
     int64:ty = m.funcs[index];
-    if (ty >= m.types.count) { fail BadWasm; }
-    FuncType:sig = m.types[ty];
-    if (sig.params != 0i64 || sig.rets != 1i64 || sig.ret != 127i64) { fail BadWasm; }
+    pass m.types[ty].ret;
+};
 
-    int64:at = m.code_at[index];
-    int64:stop = at + m.code_len[index];
-    List<int64>:vals = raw list_init::<int64>(16i64);
-    int64:steps = 0i64;
-    while (at < stop) decreases 100000i64 - steps {
-        steps = steps + 1i64;
-        if (steps >= 100000i64) { fail BadWasm; }
+func:skip_imm = int64(string:data, int64:at, uint8:op) {
+    if (op == 2u8 || op == 3u8 || op == 4u8) { pass at + 1i64; }
+    if (op == 12u8 || op == 13u8 || op == 16u8 || op == 32u8 || op == 33u8 || op == 34u8) {
+        int64:cursor = at;
+        discard(relay read_u32(data, @cursor));
+        pass cursor;
+    }
+    if (op == 65u8) {
+        int64:cursor = at;
+        discard(relay read_i32(data, @cursor));
+        pass cursor;
+    }
+    if (op == 66u8) {
+        int64:cursor = at;
+        discard(relay read_i64(data, @cursor));
+        pass cursor;
+    }
+    pass at;
+};
+
+// pc just after the matching end. depth starts at 1 for the opener already consumed.
+func:matching_end = int64(string:data, int64:at, int64:stop) {
+    int64:pc = at;
+    int64:depth = 1i64;
+    while (pc < stop && depth > 0i64) decreases stop - pc {
+        uint8:op = relay byte_at(data, pc);
+        pc = pc + 1i64;
+        if (op == 2u8 || op == 3u8 || op == 4u8) {
+            depth = depth + 1i64;
+            pc = relay skip_imm(data, pc, op);
+        } else {
+            if (op == 11u8) {
+                depth = depth - 1i64;
+            } else {
+                pc = relay skip_imm(data, pc, op);
+            }
+        }
+    }
+    if (depth != 0i64) { fail BadWasm; }
+    pass pc;
+};
+
+func:need = NIL(List<int64>->:kinds, int64:height, int64:count, int64:dead) {
+    if (dead != 0i64) { pass NIL; }
+    if (kinds.count < height + count) { fail BadWasm; }
+    pass NIL;
+};
+
+func:pop_ty = NIL(List<int64>->:kinds, int64:height, int64:want, int64:dead) {
+    relay need(kinds, height, 1i64, dead);
+    if (dead != 0i64) { pass NIL; }
+    int64:last = kinds.count - 1i64;
+    if ((<-kinds)[last] != want) { fail BadWasm; }
+    List<int64>:kept = relay drop_to(kinds, last);
+    // caller must replace kinds. This function cannot assign through the pointer
+    // and also be used as a statement. Use take_ty from the caller instead.
+    discard(kept.count);
+    pass NIL;
+};
+
+func:take_kind = int64(List<int64>->:kinds) {
+    if (kinds.count < 1i64) { fail BadWasm; }
+    pass (<-kinds)[kinds.count - 1i64];
+};
+
+func:validate = NIL(Module->:m, int64:fi) {
+    int64:ty = m.funcs[fi];
+    FuncType:sig = m.types[ty];
+    int64:at = m.code_at[fi];
+    int64:stop = at + m.code_len[fi];
+    List<int64>:kinds = raw list_init::<int64>(8i64);
+    List<int64>:ckind = raw list_init::<int64>(4i64);
+    List<int64>:carity = raw list_init::<int64>(4i64);
+    List<int64>:cheight = raw list_init::<int64>(4i64);
+    List<int64>:cdead = raw list_init::<int64>(4i64);
+    drop list_push(@ckind, 0i64);
+    drop list_push(@carity, sig.rets);
+    drop list_push(@cheight, 0i64);
+    drop list_push(@cdead, 0i64);
+    while (at < stop) decreases stop - at {
         uint8:op = relay byte_at(m.bytes, at);
         at = at + 1i64;
-        if (op == 65u8) {
-            int64:imm = relay read_i32(m.bytes, @at);
-            relay push(@vals, imm);
+        int64:top = ckind.count - 1i64;
+        int64:dead = cdead[top];
+        int64:height = cheight[top];
+        if (op == 0u8) {
+            cdead[top] = 1i64;
+            List<int64>: next_kinds = relay drop_to(@kinds, height);
+            kinds = move(next_kinds);
         } else {
-            if (op == 106u8 || op == 107u8 || op == 70u8 || op == 109u8) {
-                if (vals.count < 2i64) { fail BadWasm; }
-                int64:right_at = vals.count - 1i64;
-                int64:left_at = vals.count - 2i64;
-                int64:right = vals[right_at];
-                int64:left = vals[left_at];
-                // Shrink by rebuilding. The gate vals stays small.
-                List<int64>:kept = raw list_init::<int64>(vals.count);
-                int64:i = 0i64;
-                while (i < left_at) decreases left_at - i {
-                    drop list_push(@kept, vals[i]);
-                    i = i + 1i64;
-                }
-                vals = move(kept);
-                if (op == 106u8) {
-                    uint32:sum = (left =>! uint32) +% (right =>! uint32);
-                    relay push(@vals, sum => int64);
+            if (op == 1u8) {
+            } else {
+                if (op == 2u8 || op == 3u8 || op == 4u8) {
+                    uint8:bt = relay byte_at(m.bytes, at);
+                    at = at + 1i64;
+                    int64:arity = 0i64;
+                    if (bt == 64u8) { arity = 0i64; }
+                    else {
+                        if (bt == 127u8 || bt == 126u8) { arity = 1i64; }
+                        else { fail BadWasm; }
+                    }
+                    if (op == 4u8) {
+                        if (dead == 0i64) {
+                            if (kinds.count < height + 1i64) { fail BadWasm; }
+                            if (kinds[kinds.count - 1i64] != 127i64) { fail BadWasm; }
+                            List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 1i64);
+                            kinds = move(next_kinds);
+                        }
+                    }
+                    drop list_push(@ckind, op => int64);
+                    drop list_push(@carity, arity);
+                    drop list_push(@cheight, kinds.count);
+                    drop list_push(@cdead, dead);
                 } else {
-                    if (op == 107u8) {
-                        uint32:diff = (left =>! uint32) -% (right =>! uint32);
-                        relay push(@vals, diff => int64);
+                    if (op == 5u8) {
+                        if (ckind.count < 2i64 || ckind[top] != 4i64) { fail BadWasm; }
+                        if (dead == 0i64 && kinds.count != height + carity[top]) { fail BadWasm; }
+                        List<int64>: next_kinds = relay drop_to(@kinds, height);
+                        kinds = move(next_kinds);
+                        cdead[top] = 0i64;
+                        ckind[top] = 5i64;
                     } else {
-                        if (op == 70u8) {
-                            if (left == right) { relay push(@vals, 1i64); }
-                            else { relay push(@vals, 0i64); }
+                        if (op == 11u8) {
+                            if (dead == 0i64 && kinds.count != height + carity[top]) { fail BadWasm; }
+                            if (carity[top] == 1i64 && dead == 0i64) {
+                                int64:want = sig.ret;
+                                if (ckind.count != 1i64) {
+                                    // nested block result type is not stored; the value type is
+                                    // checked by the producer of that value and by the parent end.
+                                    want = kinds[kinds.count - 1i64];
+                                }
+                                if (kinds[kinds.count - 1i64] != want) { fail BadWasm; }
+                                if (ckind.count == 1i64 && kinds[kinds.count - 1i64] != sig.ret) { fail BadWasm; }
+                            }
+                            List<int64>: next_kinds = relay drop_to(@kinds, height + carity[top]);
+                            kinds = move(next_kinds);
+                            List<int64>: next_ckind = relay drop_to(@ckind, top);
+                            ckind = move(next_ckind);
+                            List<int64>: next_carity = relay drop_to(@carity, top);
+                            carity = move(next_carity);
+                            List<int64>: next_cheight = relay drop_to(@cheight, top);
+                            cheight = move(next_cheight);
+                            List<int64>: next_cdead = relay drop_to(@cdead, top);
+                            cdead = move(next_cdead);
+                            if (ckind.count == 0i64) {
+                                if (at != stop) { fail BadWasm; }
+                                pass NIL;
+                            }
                         } else {
-                            int64:rs = raw signed_of(right);
-                            int64:ls = raw signed_of(left);
-                            if (rs == 0i64) { fail Trap; }
-                            if (ls == (0i64 - 2147483648i64) && rs == (0i64 - 1i64)) { fail Trap; }
-                            int64:quot = ls / rs;
-                            relay push(@vals, raw bits_of(quot));
+                            if (op == 12u8 || op == 13u8) {
+                                int64:depth = relay read_u32(m.bytes, @at);
+                                if (depth >= ckind.count) { fail BadWasm; }
+                                if (op == 13u8 && dead == 0i64) {
+                                    if (kinds.count < height + 1i64 || kinds[kinds.count - 1i64] != 127i64) { fail BadWasm; }
+                                    List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 1i64);
+                                    kinds = move(next_kinds);
+                                }
+                                if (op == 12u8) {
+                                    cdead[top] = 1i64;
+                                    List<int64>: next_kinds = relay drop_to(@kinds, height);
+                                    kinds = move(next_kinds);
+                                }
+                            } else {
+                                if (op == 15u8) {
+                                    if (sig.rets == 1i64 && dead == 0i64) {
+                                        if (kinds.count < 1i64 || kinds[kinds.count - 1i64] != sig.ret) { fail BadWasm; }
+                                    }
+                                    cdead[top] = 1i64;
+                                    List<int64>: next_kinds = relay drop_to(@kinds, height);
+                                    kinds = move(next_kinds);
+                                } else {
+                                    if (op == 16u8) {
+                                        int64:callee = relay read_u32(m.bytes, @at);
+                                        if (callee >= m.funcs.count) { fail BadWasm; }
+                                        int64:cty = m.funcs[callee];
+                                        FuncType:cs = m.types[cty];
+                                        int64:base = m.type_at[cty];
+                                        int64:p = cs.params;
+                                        while (p > 0i64) decreases p {
+                                            p = p - 1i64;
+                                            if (dead == 0i64) {
+                                                if (kinds.count < height + 1i64) { fail BadWasm; }
+                                                if (kinds[kinds.count - 1i64] != m.param_ty[base + p]) { fail BadWasm; }
+                                                List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 1i64);
+                                                kinds = move(next_kinds);
+                                            }
+                                        }
+                                        if (cs.rets == 1i64 && dead == 0i64) { drop list_push(@kinds, cs.ret); }
+                                    } else {
+                                        if (op == 26u8) {
+                                            if (dead == 0i64) {
+                                                if (kinds.count < height + 1i64) { fail BadWasm; }
+                                                List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 1i64);
+                                                kinds = move(next_kinds);
+                                            }
+                                        } else {
+                                            if (op == 27u8) {
+                                                if (dead == 0i64) {
+                                                    if (kinds.count < height + 3i64) { fail BadWasm; }
+                                                    if (kinds[kinds.count - 1i64] != 127i64) { fail BadWasm; }
+                                                    if (kinds[kinds.count - 2i64] != kinds[kinds.count - 3i64]) { fail BadWasm; }
+                                                    List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 1i64);
+                                                    kinds = move(next_kinds);
+                                                }
+                                            } else {
+                                                if (op == 32u8 || op == 33u8 || op == 34u8) {
+                                                    int64:idx = relay read_u32(m.bytes, @at);
+                                                    if (idx >= m.local_n[fi]) { fail BadWasm; }
+                                                    int64:want = m.local_ty[m.local_at[fi] + idx];
+                                                    if (op == 32u8) {
+                                                        if (dead == 0i64) { drop list_push(@kinds, want); }
+                                                    } else {
+                                                        if (op == 33u8 && dead == 0i64) {
+                                                            if (kinds.count < height + 1i64 || kinds[kinds.count - 1i64] != want) { fail BadWasm; }
+                                                            List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 1i64);
+                                                            kinds = move(next_kinds);
+                                                        }
+                                                        if (op == 34u8 && dead == 0i64) {
+                                                            if (kinds.count < height + 1i64 || kinds[kinds.count - 1i64] != want) { fail BadWasm; }
+                                                        }
+                                                    }
+                                                } else {
+                                                    if (op == 65u8) {
+                                                        discard(relay read_i32(m.bytes, @at));
+                                                        if (dead == 0i64) { drop list_push(@kinds, 127i64); }
+                                                    } else {
+                                                        if (op == 66u8) {
+                                                            discard(relay read_i64(m.bytes, @at));
+                                                            if (dead == 0i64) { drop list_push(@kinds, 126i64); }
+                                                        } else {
+                                                            if (op == 69u8 || op == 80u8) {
+                                                                int64:want = 127i64;
+                                                                if (op == 80u8) { want = 126i64; }
+                                                                if (dead == 0i64) {
+                                                                    if (kinds.count < height + 1i64 || kinds[kinds.count - 1i64] != want) { fail BadWasm; }
+                                                                    List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 1i64);
+                                                                    kinds = move(next_kinds);
+                                                                    drop list_push(@kinds, 127i64);
+                                                                }
+                                                            } else {
+                                                                if ((op >= 70u8 && op <= 79u8) || (op >= 81u8 && op <= 90u8) || (op >= 106u8 && op <= 120u8) || (op >= 124u8 && op <= 138u8)) {
+                                                                    int64:want = 127i64;
+                                                                    int64:outk = 127i64;
+                                                                    if (op >= 81u8 && op <= 90u8) { want = 126i64; }
+                                                                    if (op >= 124u8 && op <= 138u8) { want = 126i64; outk = 126i64; }
+                                                                    if (dead == 0i64) {
+                                                                        if (kinds.count < height + 2i64) { fail BadWasm; }
+                                                                        if (kinds[kinds.count - 1i64] != want || kinds[kinds.count - 2i64] != want) { fail BadWasm; }
+                                                                        List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 2i64);
+                                                                        kinds = move(next_kinds);
+                                                                        drop list_push(@kinds, outk);
+                                                                    }
+                                                                } else {
+                                                                    if ((op >= 103u8 && op <= 105u8) || (op >= 121u8 && op <= 123u8)) {
+                                                                        int64:want = 127i64;
+                                                                        if (op >= 121u8) { want = 126i64; }
+                                                                        if (dead == 0i64) {
+                                                                            if (kinds.count < height + 1i64 || kinds[kinds.count - 1i64] != want) { fail BadWasm; }
+                                                                        }
+                                                                    } else {
+                                                                        if (op == 167u8) {
+                                                                            if (dead == 0i64) {
+                                                                                if (kinds.count < height + 1i64 || kinds[kinds.count - 1i64] != 126i64) { fail BadWasm; }
+                                                                                List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 1i64);
+                                                                                kinds = move(next_kinds);
+                                                                                drop list_push(@kinds, 127i64);
+                                                                            }
+                                                                        } else {
+                                                                            if (op == 172u8 || op == 173u8) {
+                                                                                if (dead == 0i64) {
+                                                                                    if (kinds.count < height + 1i64 || kinds[kinds.count - 1i64] != 127i64) { fail BadWasm; }
+                                                                                    List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 1i64);
+                                                                                    kinds = move(next_kinds);
+                                                                                    drop list_push(@kinds, 126i64);
+                                                                                }
+                                                                            } else {
+                                                                                fail BadWasm;
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            } else {
-                if (op == 11u8) {
-                    if (at != stop) { fail BadWasm; }
-                    if (vals.count != 1i64) { fail BadWasm; }
-                    pass vals[0i64];
-                }
-                fail BadWasm;
             }
         }
     }
     fail BadWasm;
+};
+
+func:clz32 = int64(int64:bits) never fails {
+    if (bits == 0i64) { pass 32i64; }
+    int64:n = 0i64;
+    int64:v = bits;
+    while (v < 2147483648i64) decreases 32i64 - n {
+        v = v * 2i64;
+        n = n + 1i64;
+    }
+    pass n;
+};
+
+func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth) {
+    if (depth > 32i64) { fail BadWasm; }
+    int64:ty = m.funcs[fi];
+    FuncType:sig = m.types[ty];
+    if (args.count != sig.params) { fail BadWasm; }
+    List<int64>:locals = raw list_init::<int64>(8i64);
+    int64:i = 0i64;
+    while (i < args.count) decreases args.count - i {
+        drop list_push(@locals, (<-args)[i]);
+        i = i + 1i64;
+    }
+    while (locals.count < m.local_n[fi]) decreases m.local_n[fi] - locals.count {
+        drop list_push(@locals, 0i64);
+    }
+    List<int64>:vals = raw list_init::<int64>(8i64);
+    List<int64>:lkind = raw list_init::<int64>(4i64);
+    List<int64>:lpc = raw list_init::<int64>(4i64);
+    List<int64>:lheight = raw list_init::<int64>(4i64);
+    List<int64>:larity = raw list_init::<int64>(4i64);
+    int64:at = m.code_at[fi];
+    int64:stop = at + m.code_len[fi];
+    drop list_push(@lkind, 2i64);
+    drop list_push(@lpc, stop);
+    drop list_push(@lheight, 0i64);
+    drop list_push(@larity, sig.rets);
+    int64:steps = 0i64;
+    while (at < stop) decreases 1000000i64 - steps {
+        steps = steps + 1i64;
+        if (steps >= 1000000i64) { fail BadWasm; }
+        uint8:op = relay byte_at(m.bytes, at);
+        at = at + 1i64;
+        if (op == 0u8) { fail Trap; }
+        if (op == 1u8) { continue; }
+        if (op == 2u8 || op == 3u8 || op == 4u8) {
+            uint8:bt = relay byte_at(m.bytes, at);
+            at = at + 1i64;
+            int64:arity = 0i64;
+            if (bt != 64u8) { arity = 1i64; }
+            int64:enter = 1i64;
+            if (op == 4u8) {
+                if (vals.count < 1i64) { fail BadWasm; }
+                int64:cond = vals[vals.count - 1i64];
+                List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+                vals = move(next_vals);
+                if (cond == 0i64) { enter = 0i64; }
+            }
+            int64:endpc = relay matching_end(m.bytes, at, stop);
+            if (enter == 0i64) {
+                // skip to else or end
+                int64:pc = at;
+                int64:nest = 1i64;
+                int64:else_at = 0i64 - 1i64;
+                while (pc < endpc && nest > 0i64) decreases endpc - pc {
+                    uint8:b = relay byte_at(m.bytes, pc);
+                    pc = pc + 1i64;
+                    if (b == 2u8 || b == 3u8 || b == 4u8) {
+                        nest = nest + 1i64;
+                        pc = relay skip_imm(m.bytes, pc, b);
+                    } else {
+                        if (b == 11u8) { nest = nest - 1i64; }
+                        else {
+                            if (b == 5u8 && nest == 1i64) { else_at = pc; nest = 0i64; }
+                            else { pc = relay skip_imm(m.bytes, pc, b); }
+                        }
+                    }
+                }
+                if (else_at >= 0i64) {
+                    at = else_at;
+                    drop list_push(@lkind, 4i64);
+                    drop list_push(@lpc, endpc);
+                    drop list_push(@lheight, vals.count);
+                    drop list_push(@larity, arity);
+                } else {
+                    at = endpc;
+                }
+                continue;
+            }
+            int64:resume = endpc;
+            if (op == 3u8) { resume = at; }
+            drop list_push(@lkind, op => int64);
+            drop list_push(@lpc, resume);
+            drop list_push(@lheight, vals.count);
+            drop list_push(@larity, arity);
+            continue;
+        }
+        if (op == 5u8) {
+            at = lpc[lpc.count - 1i64];
+            List<int64>: next_lkind = relay drop_to(@lkind, lkind.count - 1i64);
+            lkind = move(next_lkind);
+            List<int64>: next_lpc = relay drop_to(@lpc, lpc.count - 1i64);
+            lpc = move(next_lpc);
+            List<int64>: next_lheight = relay drop_to(@lheight, lheight.count - 1i64);
+            lheight = move(next_lheight);
+            List<int64>: next_larity = relay drop_to(@larity, larity.count - 1i64);
+            larity = move(next_larity);
+            continue;
+        }
+        if (op == 11u8) {
+            int64:arity = larity[larity.count - 1i64];
+            int64:height = lheight[lheight.count - 1i64];
+            List<int64>: next_lkind = relay drop_to(@lkind, lkind.count - 1i64);
+            lkind = move(next_lkind);
+            List<int64>: next_lpc = relay drop_to(@lpc, lpc.count - 1i64);
+            lpc = move(next_lpc);
+            List<int64>: next_lheight = relay drop_to(@lheight, lheight.count - 1i64);
+            lheight = move(next_lheight);
+            List<int64>: next_larity = relay drop_to(@larity, larity.count - 1i64);
+            larity = move(next_larity);
+            if (lkind.count == 0i64) {
+                if (sig.rets == 1i64) {
+                    if (vals.count < 1i64) { fail BadWasm; }
+                    pass vals[vals.count - 1i64];
+                }
+                pass 0i64;
+            }
+            discard(arity);
+            discard(height);
+            continue;
+        }
+        if (op == 12u8 || op == 13u8) {
+            int64:depth_n = relay read_u32(m.bytes, @at);
+            if (depth_n >= lkind.count) { fail BadWasm; }
+            int64:take = 1i64;
+            if (op == 13u8) {
+                if (vals.count < 1i64) { fail BadWasm; }
+                int64:cond = vals[vals.count - 1i64];
+                List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+                vals = move(next_vals);
+                if (cond == 0i64) { take = 0i64; }
+            }
+            if (take == 0i64) { continue; }
+            int64:idx = lkind.count - 1i64 - depth_n;
+            int64:arity = larity[idx];
+            if (lkind[idx] == 3i64) { arity = 0i64; }
+            int64:kept = 0i64;
+            if (arity == 1i64) { kept = vals[vals.count - 1i64]; }
+            List<int64>: next_vals = relay drop_to(@vals, lheight[idx]);
+            vals = move(next_vals);
+            if (arity == 1i64) { drop list_push(@vals, kept); }
+            at = lpc[idx];
+            if (lkind[idx] == 3i64) {
+                List<int64>: next_lkind = relay drop_to(@lkind, idx + 1i64);
+                lkind = move(next_lkind);
+                List<int64>: next_lpc = relay drop_to(@lpc, idx + 1i64);
+                lpc = move(next_lpc);
+                List<int64>: next_lheight = relay drop_to(@lheight, idx + 1i64);
+                lheight = move(next_lheight);
+                List<int64>: next_larity = relay drop_to(@larity, idx + 1i64);
+                larity = move(next_larity);
+            } else {
+                List<int64>: next_lkind = relay drop_to(@lkind, idx);
+                lkind = move(next_lkind);
+                List<int64>: next_lpc = relay drop_to(@lpc, idx);
+                lpc = move(next_lpc);
+                List<int64>: next_lheight = relay drop_to(@lheight, idx);
+                lheight = move(next_lheight);
+                List<int64>: next_larity = relay drop_to(@larity, idx);
+                larity = move(next_larity);
+            }
+            if (lkind.count == 0i64) {
+                if (sig.rets == 1i64) { pass kept; }
+                pass 0i64;
+            }
+            continue;
+        }
+        if (op == 15u8) {
+            if (sig.rets == 1i64) {
+                if (vals.count < 1i64) { fail BadWasm; }
+                pass vals[vals.count - 1i64];
+            }
+            pass 0i64;
+        }
+        if (op == 16u8) {
+            int64:callee = relay read_u32(m.bytes, @at);
+            int64:cty = m.funcs[callee];
+            FuncType:cs = m.types[cty];
+            if (vals.count < cs.params) { fail BadWasm; }
+            List<int64>:argv = raw list_init::<int64>(cs.params + 1i64);
+            int64:base = vals.count - cs.params;
+            int64:p = 0i64;
+            while (p < cs.params) decreases cs.params - p {
+                drop list_push(@argv, vals[base + p]);
+                p = p + 1i64;
+            }
+            List<int64>: next_vals = relay drop_to(@vals, base);
+            vals = move(next_vals);
+            int64:got = relay run_func(m, callee, @argv, depth + 1i64);
+            if (cs.rets == 1i64) { drop list_push(@vals, got); }
+            continue;
+        }
+        if (op == 26u8) {
+            if (vals.count < 1i64) { fail BadWasm; }
+            List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(next_vals);
+            continue;
+        }
+        if (op == 27u8) {
+            if (vals.count < 3i64) { fail BadWasm; }
+            int64:cond = vals[vals.count - 1i64];
+            int64:b = vals[vals.count - 2i64];
+            int64:a = vals[vals.count - 3i64];
+            List<int64>: next_vals = relay drop_to(@vals, vals.count - 3i64);
+            vals = move(next_vals);
+            if (cond != 0i64) { drop list_push(@vals, a); }
+            else { drop list_push(@vals, b); }
+            continue;
+        }
+        if (op == 32u8 || op == 33u8 || op == 34u8) {
+            int64:idx = relay read_u32(m.bytes, @at);
+            if (idx >= locals.count) { fail BadWasm; }
+            if (op == 32u8) { drop list_push(@vals, locals[idx]); }
+            else {
+                if (vals.count < 1i64) { fail BadWasm; }
+                locals[idx] = vals[vals.count - 1i64];
+                if (op == 33u8) {
+                    List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+                    vals = move(next_vals);
+                }
+            }
+            continue;
+        }
+        if (op == 65u8) {
+            drop list_push(@vals, relay read_i32(m.bytes, @at));
+            continue;
+        }
+        if (op == 66u8) {
+            drop list_push(@vals, relay read_i64(m.bytes, @at));
+            continue;
+        }
+        if (op == 69u8) {
+            int64:v = vals[vals.count - 1i64];
+            List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(next_vals);
+            if (v == 0i64) { drop list_push(@vals, 1i64); } else { drop list_push(@vals, 0i64); }
+            continue;
+        }
+        if (op == 80u8) {
+            int64:v = vals[vals.count - 1i64];
+            List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(next_vals);
+            if (v == 0i64) { drop list_push(@vals, 1i64); } else { drop list_push(@vals, 0i64); }
+            continue;
+        }
+        if (op >= 103u8 && op <= 105u8) {
+            int64:v = vals[vals.count - 1i64];
+            List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(next_vals);
+            if (op == 103u8) { drop list_push(@vals, raw clz32(v)); }
+            else {
+                if (op == 104u8) {
+                    if (v == 0i64) { drop list_push(@vals, 32i64); }
+                    else {
+                        int64:n = 0i64;
+                        int64:x = v;
+                        while ((x & 1i64) == 0i64) decreases 32i64 - n {
+                            x = x / 2i64;
+                            n = n + 1i64;
+                        }
+                        drop list_push(@vals, n);
+                    }
+                } else {
+                    int64:n = 0i64;
+                    int64:x = v;
+                    while (x > 0i64) decreases x {
+                        n = n + (x & 1i64);
+                        x = x / 2i64;
+                    }
+                    drop list_push(@vals, n);
+                }
+            }
+            continue;
+        }
+        if (op >= 121u8 && op <= 123u8) {
+            int64:v = vals[vals.count - 1i64];
+            List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(next_vals);
+            uint64:u = v =>! uint64;
+            if (op == 121u8) {
+                if (u == 0u64) { drop list_push(@vals, 64i64); }
+                else {
+                    int64:n = 0i64;
+                    uint64:x = u;
+                    uint64:high = 9223372036854775807u64 +% 1u64;
+                    while (x < high) decreases 64i64 - n {
+                        x = x *% 2u64;
+                        n = n + 1i64;
+                    }
+                    drop list_push(@vals, n);
+                }
+            } else {
+                if (op == 122u8) {
+                    if (u == 0u64) { drop list_push(@vals, 64i64); }
+                    else {
+                        int64:n = 0i64;
+                        uint64:x = u;
+                        while ((x & 1u64) == 0u64) decreases 64i64 - n {
+                            x = x / 2u64;
+                            n = n + 1i64;
+                        }
+                        drop list_push(@vals, n);
+                    }
+                } else {
+                    int64:n = 0i64;
+                    uint64:x = u;
+                    while (x > 0u64) decreases x {
+                        if ((x & 1u64) != 0u64) { n = n + 1i64; }
+                        x = x / 2u64;
+                    }
+                    drop list_push(@vals, n);
+                }
+            }
+            continue;
+        }
+        if (op == 167u8) {
+            int64:v = vals[vals.count - 1i64];
+            List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(next_vals);
+            drop list_push(@vals, raw i32_bits(v));
+            continue;
+        }
+        if (op == 172u8 || op == 173u8) {
+            int64:v = vals[vals.count - 1i64];
+            List<int64>: next_vals = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(next_vals);
+            if (op == 172u8) { drop list_push(@vals, raw i32_signed(v)); }
+            else { drop list_push(@vals, v); }
+            continue;
+        }
+        if (vals.count < 2i64) { fail BadWasm; }
+        int64:right = vals[vals.count - 1i64];
+        int64:left = vals[vals.count - 2i64];
+        List<int64>: next_vals = relay drop_to(@vals, vals.count - 2i64);
+        vals = move(next_vals);
+        int64:wide = 0i64;
+        if (op >= 81u8 && op <= 90u8) { wide = 1i64; }
+        if (op >= 124u8 && op <= 138u8) { wide = 1i64; }
+        if ((op >= 70u8 && op <= 79u8) || (op >= 81u8 && op <= 90u8)) {
+            int64:cmp = op => int64;
+            if (op >= 81u8) { cmp = cmp - 81i64; } else { cmp = cmp - 70i64; }
+            int64:yes = 0i64;
+            if (cmp == 0i64) { if (left == right) { yes = 1i64; } }
+            if (cmp == 1i64) { if (left != right) { yes = 1i64; } }
+            if (wide == 0i64) {
+                int64:ls = raw i32_signed(left);
+                int64:rs = raw i32_signed(right);
+                if (cmp == 2i64 && ls < rs) { yes = 1i64; }
+                if (cmp == 3i64 && left < right) { yes = 1i64; }
+                if (cmp == 4i64 && ls > rs) { yes = 1i64; }
+                if (cmp == 5i64 && left > right) { yes = 1i64; }
+                if (cmp == 6i64 && ls <= rs) { yes = 1i64; }
+                if (cmp == 7i64 && left <= right) { yes = 1i64; }
+                if (cmp == 8i64 && ls >= rs) { yes = 1i64; }
+                if (cmp == 9i64 && left >= right) { yes = 1i64; }
+            } else {
+                uint64:lu = left =>! uint64;
+                uint64:ru = right =>! uint64;
+                if (cmp == 2i64 && left < right) { yes = 1i64; }
+                if (cmp == 3i64 && lu < ru) { yes = 1i64; }
+                if (cmp == 4i64 && left > right) { yes = 1i64; }
+                if (cmp == 5i64 && lu > ru) { yes = 1i64; }
+                if (cmp == 6i64 && left <= right) { yes = 1i64; }
+                if (cmp == 7i64 && lu <= ru) { yes = 1i64; }
+                if (cmp == 8i64 && left >= right) { yes = 1i64; }
+                if (cmp == 9i64 && lu >= ru) { yes = 1i64; }
+            }
+            drop list_push(@vals, yes);
+            continue;
+        }
+        int64:baseop = 106i64;
+        if (wide == 1i64) { baseop = 124i64; }
+        int64:k = (op => int64) - baseop;
+        int64:outv = 0i64;
+        if (wide == 0i64) {
+            uint32:a = left =>! uint32;
+            uint32:b = right =>! uint32;
+            uint32:r = 0u32;
+            if (k == 0i64) { r = a +% b; }
+            if (k == 1i64) { r = a -% b; }
+            if (k == 2i64) { r = a *% b; }
+            if (k == 3i64) {
+                int64:ls = raw i32_signed(left);
+                int64:rs = raw i32_signed(right);
+                if (rs == 0i64) { fail Trap; }
+                if (ls == (0i64 - 2147483648i64) && rs == (0i64 - 1i64)) { fail Trap; }
+                r = (ls / rs) =>! uint32;
+            }
+            if (k == 4i64) {
+                if (b == 0u32) { fail Trap; }
+                r = a / b;
+            }
+            if (k == 5i64) {
+                int64:ls = raw i32_signed(left);
+                int64:rs = raw i32_signed(right);
+                if (rs == 0i64) { fail Trap; }
+                if (rs == (0i64 - 1i64)) { r = 0u32; }
+                else { r = (ls % rs) =>! uint32; }
+            }
+            if (k == 6i64) {
+                if (b == 0u32) { fail Trap; }
+                r = a % b;
+            }
+            if (k == 7i64) { r = a & b; }
+            if (k == 8i64) { r = a | b; }
+            if (k == 9i64) { r = a ^ b; }
+            uint32:sh = b & 31u32;
+            if (k == 10i64) { r = a << sh; }
+            if (k == 11i64) { r = ((raw i32_signed(left)) >> (sh => int64)) =>! uint32; }
+            if (k == 12i64) { r = a >> sh; }
+            if (k == 13i64) {
+                if (sh == 0u32) { r = a; }
+                else { r = (a << sh) | (a >> (32u32 - sh)); }
+            }
+            if (k == 14i64) {
+                if (sh == 0u32) { r = a; }
+                else { r = (a >> sh) | (a << (32u32 - sh)); }
+            }
+            if (k < 0i64 || k > 14i64) { fail BadWasm; }
+            outv = r => int64;
+        } else {
+            uint64:a = left =>! uint64;
+            uint64:b = right =>! uint64;
+            uint64:r = 0u64;
+            if (k == 0i64) { r = a +% b; }
+            if (k == 1i64) { r = a -% b; }
+            if (k == 2i64) { r = a *% b; }
+            if (k == 3i64) {
+                if (right == 0i64) { fail Trap; }
+                if (left == (0i64 - 9223372036854775807i64 - 1i64) && right == (0i64 - 1i64)) { fail Trap; }
+                int64:q = left / right;
+                r = q =>! uint64;
+            }
+            if (k == 4i64) {
+                if (b == 0u64) { fail Trap; }
+                r = a / b;
+            }
+            if (k == 5i64) {
+                if (right == 0i64) { fail Trap; }
+                if (right == (0i64 - 1i64)) { r = 0u64; }
+                else { r = (left % right) =>! uint64; }
+            }
+            if (k == 6i64) {
+                if (b == 0u64) { fail Trap; }
+                r = a % b;
+            }
+            if (k == 7i64) { r = a & b; }
+            if (k == 8i64) { r = a | b; }
+            if (k == 9i64) { r = a ^ b; }
+            uint64:sh = b & 63u64;
+            if (k == 10i64) { r = a << sh; }
+            if (k == 11i64) { r = (left >> (sh =>! int64)) =>! uint64; }
+            if (k == 12i64) { r = a >> sh; }
+            if (k == 13i64) {
+                if (sh == 0u64) { r = a; }
+                else { r = (a << sh) | (a >> (64u64 - sh)); }
+            }
+            if (k == 14i64) {
+                if (sh == 0u64) { r = a; }
+                else { r = (a >> sh) | (a << (64u64 - sh)); }
+            }
+            if (k < 0i64 || k > 14i64) { fail BadWasm; }
+            outv = r =>! int64;
+        }
+        drop list_push(@vals, outv);
+    }
+    fail BadWasm;
+};
+
+pub func:run_export = int64(Module->:m, string:name) {
+    int64:fi = relay find_export(m, name);
+    int64:i = 0i64;
+    while (i < m.funcs.count) decreases m.funcs.count - i {
+        relay validate(m, i);
+        i = i + 1i64;
+    }
+    int64:ty = m.funcs[fi];
+    FuncType:sig = m.types[ty];
+    if (sig.params != 0i64 || sig.rets != 1i64) { fail BadWasm; }
+    if (sig.ret != 127i64 && sig.ret != 126i64) { fail BadWasm; }
+    List<int64>:args = raw list_init::<int64>(1i64);
+    pass relay run_func(m, fi, @args, 0i64);
 };

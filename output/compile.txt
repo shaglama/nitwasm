@@ -1,4 +1,5 @@
 npkc: .tools/bin/npkc
-host tool: .tools/wasm_make
+reference: .tools/wasm_ref
+suite: .tools/wasm_suite
 command: .tools/bin/npkbuild wasm.npk wasm
 npkbuild_exit=0
