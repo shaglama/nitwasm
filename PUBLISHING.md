@@ -11,7 +11,12 @@ Every box must be ticked, each with its evidence, before the visibility changes.
   - no local paths, user names or e-mail addresses in any blob of the history;
   - no private repo names;
   - `output/` either regenerated or removed.
-- [ ] **xAI's terms read** for publishing Grok Build output under MIT. Record the clause.
+- [x] **xAI's terms read** (Consumer ToS of 2026-10-27, §4; Brand Guidelines of 2025-02-14; read 2026-12-13):
+  - the user owns the Output;
+  - "Written with Grok" must be shown wherever it's published (in README);
+  - an AI-generated disclosure (in README);
+  - no xAI mark in the name.
+- [ ] **Any supplemental terms for Grok Build** checked (§3 allows them).
 - [ ] **A similarity read against kanaka/wac,** to confirm no translated code (names, comments, structure), and the credit line kept.
 - [ ] **The license holder line and the credit lines confirmed by the author.**
 - [ ] **README states limits plainly:** what's out, the known issues, no promises.
