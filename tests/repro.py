@@ -29,17 +29,10 @@ for finding, f, mode, ex, exp, heavy in rows:
     if heavy and not HEAVY:
         continue
     path = os.path.join(R, f)
-    if exp == 'refuse' and f.endswith('.wat'):
-        # Text: `--store`'s `try` loads some text that simple mode refuses (an open question
-        # for the text path), so a text refusal is judged by simple mode, calling the
-        # file's own first export (a missing export also prints "bad wasm").
-        name = re.search(r'\(export "([^"]*)"', open(path).read(), re.S)
-        if not name:
-            sys.exit(f'{f}: no export to call')
-        rc, out = run([mode, path, name.group(1)])
-        got = f'{out[0] if out else ""} (rc {rc})'
-        ok = rc == 4 and out == ['bad wasm']
-    elif exp in ('refuse', 'load-ok'):
+    # A refusal is judged by `--store`'s `try`, never by simple mode: simple mode also prints
+    # "bad wasm" for an export it can't call (not () -> one value), which once hid three
+    # accepted-invalid text modules (findings 10's t31b, 41, 42; Gemini was right).
+    if exp in ('refuse', 'load-ok'):
         with tempfile.NamedTemporaryFile('w', suffix='.s', delete=False) as s:
             s.write(f'try {path}\n')
         rc, out = run([mode, '--store', s.name]); os.unlink(s.name)

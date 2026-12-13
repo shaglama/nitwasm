@@ -10,6 +10,7 @@ finding	file	mode	export	expect	heavy
 08	08-nan_min.wasm	--post	f	4194304	
 08	08-nan_simd.wasm	--post	f	4194304	
 10	10-text-t31.wat	--post	f	3	
+10	10-text-t31b.wat	--post	*	refuse	
 11	11-text-t32.wat	--post	*	refuse	
 11	11-text-t32b.wat	--post	f	5	
 12	12-text-t33.wat	--post	*	refuse	
@@ -72,6 +73,8 @@ finding	file	mode	export	expect	heavy
 37	37-d09-import-plus-defined-table.wasm	--post	f	load-ok	
 38	38-d10-instruction-cap.wasm	--post	f	5000000	heavy
 39	39-d11-table-grow-huge.wasm	--post	f	-1	heavy
+41	41-text-t34.wat	--post	*	refuse	
+42	42-text-t39.wat	--post	*	refuse	
 c	c-array_len_fixed.wasm	--post	main	10	
 c	c-array_new_10.wasm	--post	main	trap	
 c	c-br_on_cast_fail_valid.wasm	--post	main	9	
@@ -83,6 +86,3 @@ c	c-elem_one_declared.wasm	--post	*	refuse
 c	c-locals_1000001.wasm	--post	*	refuse	
 c	c-nan_add.wasm	--post	f	4194304	
 c	c-struct_plain.wasm	--post	main	42	
-c	c-text-t31b.wat	--post	*	refuse	
-c	c-text-t34.wat	--post	*	refuse	
-c	c-text-t39.wat	--post	*	refuse	
