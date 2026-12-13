@@ -107,9 +107,231 @@ func:float_bits = string(int64:bits, int64:width) {
     pass (string_concat(string_from_bytes(shown.ptr, shown.len), ""));
 };
 
+func:bits_text = string(int64:value) never fails {
+    uint64:mag = value =>! uint64;
+    buffer:digits = buffer_new(20i64);
+    int64:n = 0i64;
+    if (mag == 0u64) {
+        digits[0i64] = 48u8;
+        n = 1i64;
+    } else {
+        uint64:tmp = mag;
+        while (tmp > 0u64) decreases tmp {
+            uint64:digit = tmp % 10u64;
+            digits[n] = (digit =>! uint8) +% 48u8;
+            n = n + 1i64;
+            tmp = tmp / 10u64;
+        }
+    }
+    buffer:shown = buffer_new(n);
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        shown[i] = digits[(n - 1i64) - i];
+        i = i + 1i64;
+    }
+    pass (string_concat(string_from_bytes(shown.ptr, shown.len), ""));
+};
+
+func:slice_text = string(string:data, int64:at, int64:count) {
+    if (count < 0i64 || at < 0i64 || at + count > data.len) { fail E9; }
+    buffer:blob = buffer_new(count);
+    int64:i = 0i64;
+    while (i < count) decreases count - i {
+        blob[i] = data.ptr[at + i];
+        i = i + 1i64;
+    }
+    pass (string_concat(string_from_bytes(blob.ptr, blob.len), ""));
+};
+
 func:main = int32(cstring[]:argv) {
     NioW:out = raw nio_stdout();
     NioW:err = raw nio_stderr();
+
+    if (argv.len == 4i64) {
+        string:flag = string_from_bytes(argv[1i64].ptr, argv[1i64].len);
+        if (raw flag.eq("--share")) {
+            string:host_path = string_from_bytes(argv[2i64].ptr, argv[2i64].len);
+            string:share_path = string_from_bytes(argv[3i64].ptr, argv[3i64].len);
+            cstring:host_c = to_cstring(host_path) ?! E9;
+            cstring:share_c = to_cstring(share_path) ?! E9;
+            Result<string>:host_got = read_file(host_c);
+            Result<string>:share_got = read_file(share_c);
+            if (host_got.is_error) {
+                nio_line(@err, "could not read the file") ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 3i32;
+            }
+            if (share_got.is_error) {
+                nio_line(@err, "could not read the file") ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 3i32;
+            }
+            string:host_data = move(host_got.value);
+            string:host_again = string_concat(host_data, "");
+            string:host_third = string_concat(host_data, "");
+            string:share_script = move(share_got.value);
+            Result<Module>:host_decoded = decode_module(move(host_data));
+            if (host_decoded.is_error) {
+                nio_line(@err, "bad wasm") ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 4i32;
+            }
+            Module:host = move(host_decoded.value);
+            Result<Module>:guest_a_decoded = decode_module(move(host_again));
+            Result<Module>:guest_b_decoded = decode_module(move(host_third));
+            if (guest_a_decoded.is_error) {
+                nio_line(@err, "bad wasm") ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 4i32;
+            }
+            if (guest_b_decoded.is_error) {
+                nio_line(@err, "bad wasm") ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 4i32;
+            }
+            Module:guest_a = move(guest_a_decoded.value);
+            Module:guest_b = move(guest_b_decoded.value);
+            int64:owner = 0i64;
+            List<uint8>:smem = raw list_init::<uint8>(16i64);
+            List<int64>:sgvals = raw list_init::<int64>(4i64);
+            List<int64>:stab = raw list_init::<int64>(4i64);
+            Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab);
+            if (opened.is_error) {
+                nio_line(@err, "bad wasm") ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 4i32;
+            }
+            int64:sat = 0i64;
+            while (sat < share_script.len) decreases share_script.len - sat {
+                while (sat < share_script.len && (share_script.ptr[sat] == 32u8 || share_script.ptr[sat] == 10u8)) decreases share_script.len - sat {
+                    sat = sat + 1i64;
+                }
+                if (sat >= share_script.len) { break; }
+                int64:line_at = sat;
+                while (sat < share_script.len && share_script.ptr[sat] != 32u8 && share_script.ptr[sat] != 10u8) decreases share_script.len - sat {
+                    sat = sat + 1i64;
+                }
+                string:word = slice_text(share_script, line_at, sat - line_at) ?! E9;
+                if (raw word.eq("share")) {
+                    while (sat < share_script.len && share_script.ptr[sat] == 32u8) decreases share_script.len - sat { sat = sat + 1i64; }
+                    int64:path_at = sat;
+                    while (sat < share_script.len && share_script.ptr[sat] != 10u8 && share_script.ptr[sat] != 32u8) decreases share_script.len - sat { sat = sat + 1i64; }
+                    string:guest_path = slice_text(share_script, path_at, sat - path_at) ?! E9;
+                    cstring:guest_c = to_cstring(guest_path) ?! E9;
+                    Result<string>:guest_got = read_file(guest_c);
+                    if (guest_got.is_error) {
+                        nio_line(@err, "could not read the file") ?| NIL;
+                        nio_end(@err) ?| NIL;
+                        exit 3i32;
+                    }
+                    string:guest_data = move(guest_got.value);
+                    Result<Module>:guest_decoded = decode_module(move(guest_data));
+                    if (guest_decoded.is_error) {
+                        nio_line(@err, "bad wasm") ?| NIL;
+                        nio_end(@err) ?| NIL;
+                        exit 4i32;
+                    }
+                    owner = owner + 1i64;
+                    if (owner == 1i64) { guest_a = move(guest_decoded.value); }
+                    else { guest_b = move(guest_decoded.value); }
+                    Result<NIL>:applied = apply_guest(@guest_a, 1i64, @stab);
+                    if (owner == 2i64) { applied = apply_guest(@guest_b, 2i64, @stab); }
+                    if (owner == 1i64) { applied = apply_guest(@guest_a, 1i64, @stab); }
+                    if (applied.is_error) {
+                        nio_line(@err, "bad wasm") ?| NIL;
+                        nio_end(@err) ?| NIL;
+                        exit 4i32;
+                    }
+                } else {
+                    Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b);
+                    if (called.is_error) {
+                        nio_line(@err, "bad wasm") ?| NIL;
+                        nio_end(@err) ?| NIL;
+                        exit 4i32;
+                    }
+                    CallOut:row = called.value;
+                    if (row.status == 1i64) { nio_line(@out, "trap") ?! E9; }
+                    else {
+                        if (row.status == 0i64 && row.kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(row.value))) ?! E9; }
+                        else { nio_line(@out, "void") ?! E9; }
+                    }
+                }
+            }
+            nio_end(@out) ?! E9;
+            nio_end(@err) ?| NIL;
+            exit 0i32;
+        }
+        if (raw flag.eq("--script") == false) {
+            nio_line(@err, "usage: wasm FILE NAME") ?| NIL;
+            nio_end(@err) ?| NIL;
+            exit 2i32;
+        }
+        string:mod_path = string_from_bytes(argv[2i64].ptr, argv[2i64].len);
+        string:script_path = string_from_bytes(argv[3i64].ptr, argv[3i64].len);
+        cstring:mod_c = to_cstring(mod_path) ?! E9;
+        cstring:script_c = to_cstring(script_path) ?! E9;
+        Result<string>:mod_got = read_file(mod_c);
+        Result<string>:script_got = read_file(script_c);
+        if (mod_got.is_error) {
+            nio_line(@err, "could not read the file") ?| NIL;
+            nio_end(@err) ?| NIL;
+            exit 3i32;
+        }
+        if (script_got.is_error) {
+            nio_line(@err, "could not read the file") ?| NIL;
+            nio_end(@err) ?| NIL;
+            exit 3i32;
+        }
+        string:mod_data = move(mod_got.value);
+        string:script = move(script_got.value);
+        Result<Module>:decoded_script = decode_module(move(mod_data));
+        if (decoded_script.is_error) {
+            nio_line(@err, "decode") ?| NIL;
+            nio_end(@err) ?| NIL;
+            exit 4i32;
+        }
+        Module:script_mod = move(decoded_script.value);
+        Result<List<CallOut>>:ran_script = run_script(@script_mod, script);
+        if (ran_script.is_error) {
+            if (ran_script.err == Trap) {
+                nio_line(@out, "trap") ?| NIL;
+                nio_end(@out) ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 6i32;
+            }
+            if (ran_script.err == Exhaust) {
+                nio_line(@out, "exhaust") ?| NIL;
+                nio_end(@out) ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 7i32;
+            }
+            nio_line(@err, "bad wasm") ?| NIL;
+            nio_end(@err) ?| NIL;
+            exit 4i32;
+        }
+        List<CallOut>:lines = move(ran_script.value);
+        int64:li = 0i64;
+        while (li < lines.count) decreases lines.count - li {
+            CallOut:row = lines[li];
+            if (row.status == 1i64) { nio_line(@out, "trap") ?! E9; }
+            else {
+                if (row.status == 2i64) { nio_line(@out, "exhaust") ?! E9; }
+                else {
+                    if (row.status == 3i64) { nio_line(@out, "void") ?! E9; }
+                    else {
+                        if (row.kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(row.value))) ?! E9; }
+                        if (row.kind == 126i64) { nio_line(@out, string_concat("i64 ", raw bits_text(row.value))) ?! E9; }
+                        if (row.kind == 125i64) { nio_line(@out, float_bits(row.value, 8i64) ?! E9) ?! E9; }
+                        if (row.kind == 124i64) { nio_line(@out, float_bits(row.value, 16i64) ?! E9) ?! E9; }
+                    }
+                }
+            }
+            li = li + 1i64;
+        }
+        nio_end(@out) ?! E9;
+        nio_end(@err) ?| NIL;
+        exit 0i32;
+    }
 
     if (argv.len != 3i64) {
         nio_line(@err, "usage: wasm FILE NAME") ?| NIL;
@@ -169,6 +391,7 @@ func:failsafe = int32(Error:e) {
         (exec.E9)           { exit 9i32; },
         (exec.BadWasm)      { exit 4i32; },
         (exec.Trap)         { exit 6i32; },
+        (exec.Exhaust)      { exit 7i32; },
         (LimitViolated)     { exit 90i32; },
         (IntOverflow)       { exit 91i32; },
         (OutOfBounds)       { exit 92i32; },

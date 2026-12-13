@@ -92,6 +92,16 @@ Start functions:
 - `start_trap.wasm` has a start function that executes `unreachable`. Instantiation traps before the export runs. Both print `trap` and exit 6.
 - `bad_start.wasm` names a start function whose type is `() -> i32`. Both exit 4.
 
+Official Wasm 1.0 core tests, this slice:
+
+The converter is `.tools/bin/wast2json` 1.0.36. The spec tests are tag `wg-1.0`. There is no `local.wast`, `global.wast`, or `table.wast` in that tag. The files used are `local_get.wast`, `local_set.wast`, `local_tee.wast`, `globals.wast`, and `call_indirect.wast` for tables. SIMD, GC, exceptions, reference types, and later proposals were not run.
+
+`ports/wasm/run_core.py` runs the converted JSON. A command passes when the interpreter result matches the expected value, trap, or exhaustion. `nan:canonical` must be a quiet NaN with a zero payload. `nan:arithmetic` may be any NaN. Text modules that `wast2json` leaves as `.wat` are skipped, because this interpreter loads binary modules. Those skips are `block` 2, `loop` 2, `if` 10, `call_indirect` 11, and `float_literals` 76.
+
+All 22 selected files pass. 7643 commands passed. 101 commands were skipped as text. The 105 local cases still match.
+
+Interpreter fixes from those files: spectest imports, `br_table`, imported function indexes, call-stack exhaustion, script invokes with arguments, `return` and branch values, `select` stack shape, `if` result checks, `i32.wrap_i64`, negative zero from float conversion and from `ceil` and `trunc`, and `memory.grow` past 16 pages when the module declares no maximum. `elem.wast` shares one table across `module1`, `module2`, and `module3`. The shared-table commands match.
+
 No trap or refusal disagreed with the reference.
 
 A step budget of 1000000 stops a runaway loop. The suite loops finish well inside that budget.

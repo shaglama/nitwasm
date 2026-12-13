@@ -107,3 +107,33 @@ bad_start.wasm ready match port_exit=4 ref_exit=4 port='' ref=''
 cases: 105
 matches: 105
 differences: 0
+
+official Wasm 1.0 core, converted from spec tag wg-1.0 with wast2json 1.0.36
+i32 pass commands 442 skipped 0
+i64 pass commands 388 skipped 0
+conversions pass commands 434 skipped 0
+local_get pass commands 35 skipped 0
+local_set pass commands 52 skipped 0
+local_tee pass commands 96 skipped 0
+call pass commands 81 skipped 0
+block pass commands 168 skipped 2 text modules
+loop pass commands 78 skipped 2 text modules
+if pass commands 140 skipped 10 text modules
+br pass commands 83 skipped 0
+br_if pass commands 117 skipped 0
+return pass commands 83 skipped 0
+memory pass commands 63 skipped 0
+data pass commands 20 skipped 0
+globals pass commands 73 skipped 0
+call_indirect pass commands 140 skipped 11 text modules
+elem pass commands 31 skipped 0
+start pass commands 14 skipped 0
+float_literals pass commands 83 skipped 76 text modules
+f32 pass commands 2511 skipped 0
+f64 pass commands 2511 skipped 0
+
+official files: 22
+official pass: 22
+official fail: 0
+official commands passed: 7643
+official commands skipped: 101
