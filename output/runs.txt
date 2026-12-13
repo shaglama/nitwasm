@@ -221,3 +221,52 @@ past-1.0 commands skipped: 0
 Sign-extension, saturating float-to-int, and bulk memory commands in those files ran and matched.
 Still out: SIMD, GC, exceptions, threads, and reference-type instructions other than the bulk element forms used by bulk.wast.
 table.grow, table.size, table.get, table.set, and ref.null/ref.func/ref.is_null as instructions were not added.
+
+multi-value and reference instructions, wg-2.0 files converted under /tmp/wasm-mv
+ref_null pass commands 2 fail 0 skipped 0
+ref_is_null pass commands 15 fail 0 skipped 0
+ref_func pass commands 13 fail 0 skipped 0
+table_get pass commands 15 fail 0 skipped 0
+table_set pass commands 25 fail 0 skipped 0
+func pass commands 168 fail 0 skipped 0
+block pass commands 222 fail 0 skipped 0
+call pass commands 90 fail 0 skipped 0
+if pass commands 240 fail 0 skipped 0
+br pass commands 96 fail 0 skipped 0
+loop pass commands 119 fail 0 skipped 0
+call_indirect pass commands 169 fail 0 skipped 0
+select pass commands 146 fail 0 skipped 0
+return pass commands 83 fail 0 skipped 0
+slice files: 14
+slice commands passed: 1403
+slice commands failed: 0
+slice commands skipped: 0
+local multi-value: pair printed i32 1 i32 2, block printed i32 3 i32 4
+local wrong function result count: exit 4
+local wrong block result count: exit 4
+local null table slot: table.get printed funcref null
+local null call_indirect: trap
+local out-of-range table.get: trap
+
+rerun after this turn
+local cases: 105
+local matches: 105
+local differences: 0
+valid text cases: 5
+valid text failures: 0
+past-1.0 commands passed: 6412
+past-1.0 commands failed: 0
+past-1.0 commands skipped: 0
+Wasm 1.0 files: 73
+Wasm 1.0 files passed: 70
+Wasm 1.0 files failed: 3
+Wasm 1.0 commands passed: 18475
+Wasm 1.0 commands failed: 5
+Wasm 1.0 commands skipped: 0
+Wasm 1.0 failures:
+func line 493 assert_invalid exit 0
+func line 497 assert_invalid exit 0
+imports line 318 got ok
+type line 53 assert_invalid exit 0
+type line 57 assert_invalid exit 0
+The other 70 Wasm 1.0 files passed, including unreached-invalid 111, unwind 49, and elem 31.

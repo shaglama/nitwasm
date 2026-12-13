@@ -287,10 +287,12 @@ func:main = int32(cstring[]:argv) {
                         nio_end(@err) ?| NIL;
                         exit 4i32;
                     }
-                    CallOut:row = called.value;
-                    if (row.status == 1i64) { nio_line(@out, "trap") ?! E9; }
+                    int64:status = called.value.status;
+                    int64:kind = called.value.kind;
+                    int64:value = called.value.value;
+                    if (status == 1i64) { nio_line(@out, "trap") ?! E9; }
                     else {
-                        if (row.status == 0i64 && row.kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(row.value))) ?! E9; }
+                        if (status == 0i64 && kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(value))) ?! E9; }
                         else { nio_line(@out, "void") ?! E9; }
                     }
                 }
@@ -350,17 +352,22 @@ func:main = int32(cstring[]:argv) {
         List<CallOut>:lines = move(ran_script.value);
         int64:li = 0i64;
         while (li < lines.count) decreases lines.count - li {
-            CallOut:row = lines[li];
-            if (row.status == 1i64) { nio_line(@out, "trap") ?! E9; }
+            int64:status = lines[li].status;
+            int64:kind = lines[li].kind;
+            int64:value = lines[li].value;
+            if (status == 1i64) { nio_line(@out, "trap") ?! E9; }
             else {
-                if (row.status == 2i64) { nio_line(@out, "exhaust") ?! E9; }
+                if (status == 2i64) { nio_line(@out, "exhaust") ?! E9; }
                 else {
-                    if (row.status == 3i64) { nio_line(@out, "void") ?! E9; }
+                    if (status == 3i64) { nio_line(@out, "void") ?! E9; }
                     else {
-                        if (row.kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(row.value))) ?! E9; }
-                        if (row.kind == 126i64) { nio_line(@out, string_concat("i64 ", raw bits_text(row.value))) ?! E9; }
-                        if (row.kind == 125i64) { nio_line(@out, float_bits(row.value, 8i64) ?! E9) ?! E9; }
-                        if (row.kind == 124i64) { nio_line(@out, float_bits(row.value, 16i64) ?! E9) ?! E9; }
+                        if (lines[li].text.len > 0i64) { nio_line(@out, string_concat(lines[li].text, "")) ?! E9; }
+                        else {
+                            if (kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(value))) ?! E9; }
+                            if (kind == 126i64) { nio_line(@out, string_concat("i64 ", raw bits_text(value))) ?! E9; }
+                            if (kind == 125i64) { nio_line(@out, float_bits(value, 8i64) ?! E9) ?! E9; }
+                            if (kind == 124i64) { nio_line(@out, float_bits(value, 16i64) ?! E9) ?! E9; }
+                        }
                     }
                 }
             }

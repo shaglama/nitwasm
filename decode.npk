@@ -34,6 +34,14 @@ pub struct:Module = {
     int64:table_min;
     int64:table_max;
     int64:table_has_max;
+    List<int64>:table_elem;
+    List<int64>:table_lo;
+    List<int64>:table_hi;
+    List<int64>:table_has;
+    List<int64>:table_base;
+    List<int64>:ret_ty;
+    List<int64>:ret_at;
+    List<int64>:elem_table;
     List<int64>:elem_off;
     List<int64>:elem_at;
     List<int64>:elem_n;
@@ -214,7 +222,12 @@ pub func:read_i64 = int64(string:data, int64->:at) {
     fail BadWasm;
 };
 
-func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:types, List<int64>->:param_ty, List<int64>->:type_at) {
+pub func:is_val = int64(int64:vt) never fails {
+    if (vt == 127i64 || vt == 126i64 || vt == 125i64 || vt == 124i64 || vt == 112i64 || vt == 111i64) { pass 1i64; }
+    pass 0i64;
+};
+
+func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:types, List<int64>->:param_ty, List<int64>->:type_at, List<int64>->:ret_ty, List<int64>->:ret_at) {
     int64:count = relay read_u32(data, at);
     int64:i = 0i64;
     while (i < count) decreases count - i {
@@ -227,18 +240,22 @@ func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:type
         while (p < params) decreases params - p {
             uint8:vt = relay byte_at(data, <-at);
             (<-at) = (<-at) + 1i64;
-            if (vt != 127u8 && vt != 126u8 && vt != 125u8 && vt != 124u8) { fail BadWasm; }
+            if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
             drop list_push(param_ty, vt => int64);
             p = p + 1i64;
         }
         int64:rets = relay read_u32(data, at);
-        if (rets > 1i64) { fail BadWasm; }
+        if (rets > 16i64) { fail BadWasm; }
+        drop list_push(ret_at, ret_ty.count);
         int64:ret = 0i64 - 1i64;
-        if (rets == 1i64) {
+        int64:r = 0i64;
+        while (r < rets) decreases rets - r {
             uint8:vt = relay byte_at(data, <-at);
             (<-at) = (<-at) + 1i64;
-            if (vt != 127u8 && vt != 126u8 && vt != 125u8 && vt != 124u8) { fail BadWasm; }
-            ret = vt => int64;
+            if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
+            drop list_push(ret_ty, vt => int64);
+            if (r == 0i64) { ret = vt => int64; }
+            r = r + 1i64;
         }
         drop list_push(types, FuncType{ params: params, rets: rets, ret: ret });
         i = i + 1i64;
@@ -326,7 +343,7 @@ func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at,
             total = total + many;
             uint8:vt = relay byte_at(data, <-at);
             (<-at) = (<-at) + 1i64;
-            if (vt != 127u8 && vt != 126u8 && vt != 125u8 && vt != 124u8) { fail BadWasm; }
+            if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
             int64:nloc = 0i64;
             while (nloc < many) decreases many - nloc {
                 drop list_push(local_ty, vt => int64);
@@ -404,6 +421,14 @@ pub func:decode_module = Module(move string:data) {
     int64:table_min = 0i64;
     int64:table_max = 0i64;
     int64:table_has_max = 0i64;
+    List<int64>:table_elem = raw list_init::<int64>(2i64);
+    List<int64>:table_lo = raw list_init::<int64>(2i64);
+    List<int64>:table_hi = raw list_init::<int64>(2i64);
+    List<int64>:table_has = raw list_init::<int64>(2i64);
+    List<int64>:table_base = raw list_init::<int64>(2i64);
+    List<int64>:ret_ty = raw list_init::<int64>(4i64);
+    List<int64>:ret_at = raw list_init::<int64>(4i64);
+    List<int64>:elem_table = raw list_init::<int64>(2i64);
     List<int64>:elem_off = raw list_init::<int64>(2i64);
     List<int64>:elem_at = raw list_init::<int64>(2i64);
     List<int64>:elem_n = raw list_init::<int64>(2i64);
@@ -452,7 +477,7 @@ pub func:decode_module = Module(move string:data) {
         } else {
             if (id == 1u8) {
                 if (seen_type != 0i64) { fail BadWasm; }
-                relay read_types(data, @at, stop, @types, @param_ty, @type_at);
+                relay read_types(data, @at, stop, @types, @param_ty, @type_at, @ret_ty, @ret_at);
                 seen_type = 1i64;
             } else {
                 if (id == 2u8) {
@@ -496,7 +521,7 @@ pub func:decode_module = Module(move string:data) {
                                 if (import_table != 0i64 || has_table != 0i64) { fail BadWasm; }
                                 uint8:elemty = relay byte_at(data, at);
                                 at = at + 1i64;
-                                if (elemty != 112u8) { fail BadWasm; }
+                                if (elemty != 112u8 && elemty != 111u8) { fail BadWasm; }
                                 int64:flags = relay read_u32(data, @at);
                                 int64:imin = relay read_u32(data, @at);
                                 int64:imax = 0i64;
@@ -509,6 +534,11 @@ pub func:decode_module = Module(move string:data) {
                                 }
                                 import_table = 1i64;
                                 has_table = 1i64;
+                                drop list_push(@table_base, 0i64);
+                                drop list_push(@table_elem, elemty => int64);
+                                drop list_push(@table_lo, imin);
+                                drop list_push(@table_hi, imax);
+                                drop list_push(@table_has, ihas);
                                 drop list_push(@import_mod, string_concat(mod_name, ""));
                                 drop list_push(@import_kind, 1i64);
                                 drop list_push(@import_ty, 0i64);
@@ -566,7 +596,7 @@ pub func:decode_module = Module(move string:data) {
                                         at = at + 1i64;
                                         uint8:mut = relay byte_at(data, at);
                                         at = at + 1i64;
-                                        if (vt != 127u8 && vt != 126u8 && vt != 125u8 && vt != 124u8) { fail BadWasm; }
+                                        if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
                                         if (mut > 1u8) { fail BadWasm; }
                                         int64:imm = 0i64;
                                         if (raw same_text(field, "global_i32") && vt == 127u8) { imm = 666i64; }
@@ -606,17 +636,35 @@ pub func:decode_module = Module(move string:data) {
                     if (id == 4u8) {
                     if (seen_table != 0i64 || import_table != 0i64) { fail BadWasm; }
                     int64:count = relay read_u32(data, @at);
-                    if (count != 1i64) { fail BadWasm; }
-                    uint8:elemty = relay byte_at(data, at);
-                    at = at + 1i64;
-                    if (elemty != 112u8) { fail BadWasm; }
-                    int64:flags = relay read_u32(data, @at);
-                    table_min = relay read_u32(data, @at);
-                    if (flags > 1i64 || table_min > 1024i64) { fail BadWasm; }
-                    if (flags == 1i64) {
-                        table_max = relay read_u32(data, @at);
-                        if (table_max < table_min || table_max > 1024i64) { fail BadWasm; }
-                        table_has_max = 1i64;
+                    if (count < 1i64 || count > 16i64) { fail BadWasm; }
+                    int64:ti = 0i64;
+                    int64:base = 0i64;
+                    while (ti < count) decreases count - ti {
+                        uint8:elemty = relay byte_at(data, at);
+                        at = at + 1i64;
+                        if (elemty != 112u8 && elemty != 111u8) { fail BadWasm; }
+                        int64:flags = relay read_u32(data, @at);
+                        int64:lo = relay read_u32(data, @at);
+                        int64:hi = 0i64;
+                        int64:has = 0i64;
+                        if (flags > 1i64 || lo > 1024i64) { fail BadWasm; }
+                        if (flags == 1i64) {
+                            hi = relay read_u32(data, @at);
+                            if (hi < lo || hi > 1024i64) { fail BadWasm; }
+                            has = 1i64;
+                        }
+                        drop list_push(@table_base, base);
+                        drop list_push(@table_elem, elemty => int64);
+                        drop list_push(@table_lo, lo);
+                        drop list_push(@table_hi, hi);
+                        drop list_push(@table_has, has);
+                        base = base + lo;
+                        if (ti == 0i64) {
+                            table_min = lo;
+                            table_max = hi;
+                            table_has_max = has;
+                        }
+                        ti = ti + 1i64;
                     }
                     has_table = 1i64;
                     seen_table = 1i64;
@@ -648,6 +696,7 @@ pub func:decode_module = Module(move string:data) {
                         uint8:mut = relay byte_at(data, at);
                         at = at + 1i64;
                         if (mut > 1u8) { fail BadWasm; }
+                        if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
                         uint8:op = relay byte_at(data, at);
                         at = at + 1i64;
                         int64:imm = 0i64;
@@ -683,7 +732,19 @@ pub func:decode_module = Module(move string:data) {
                                             k = k + 1i64;
                                         }
                                         imm = bits =>! int64;
-                                    } else { fail BadWasm; }
+                                    } else {
+                                        if ((vt == 112u8 || vt == 111u8) && op == 208u8) {
+                                            uint8:heap = relay byte_at(data, at);
+                                            at = at + 1i64;
+                                            if (heap != vt) { fail BadWasm; }
+                                            imm = 0i64 - 1i64;
+                                        } else {
+                                            if (vt == 112u8 && op == 210u8) {
+                                                imm = relay read_u32(data, @at);
+                                                if (imm >= funcs.count) { fail BadWasm; }
+                                            } else { fail BadWasm; }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -705,7 +766,7 @@ pub func:decode_module = Module(move string:data) {
                         if (seen_export != 0i64) { fail BadWasm; }
                         int64:table_count = 0i64;
                         int64:mem_count = 0i64;
-                        if (has_table != 0i64) { table_count = 1i64; }
+                        table_count = table_lo.count;
                         if (has_mem != 0i64) { mem_count = 1i64; }
                         relay read_exports(data, @at, stop, @names, @exports, @export_kind, funcs.count, table_count, mem_count, global_ty.count);
                         seen_export = 1i64;
@@ -730,11 +791,12 @@ pub func:decode_module = Module(move string:data) {
                                 if (flag > 7i64) { fail BadWasm; }
                                 int64:off = 0i64 - 1i64;
                                 int64:exprs = 0i64;
+                                int64:tableidx = 0i64;
                                 if (flag == 0i64 || flag == 2i64 || flag == 4i64 || flag == 6i64) {
                                     if (has_table == 0i64) { fail BadWasm; }
                                     if (flag == 2i64 || flag == 6i64) {
-                                        int64:tableidx = relay read_u32(data, @at);
-                                        if (tableidx != 0i64) { fail BadWasm; }
+                                        tableidx = relay read_u32(data, @at);
+                                        if (tableidx >= table_lo.count) { fail BadWasm; }
                                     }
                                     uint8:op = relay byte_at(data, at);
                                     at = at + 1i64;
@@ -760,10 +822,11 @@ pub func:decode_module = Module(move string:data) {
                                     exprs = 1i64;
                                     uint8:refty = relay byte_at(data, at);
                                     at = at + 1i64;
-                                    if (refty != 112u8) { fail BadWasm; }
+                                    if (refty != 112u8 && refty != 111u8) { fail BadWasm; }
                                 }
                                 int64:nidx = relay read_u32(data, @at);
-                                if (off >= 0i64 && import_table == 0i64 && off + nidx > table_min) { fail BadWasm; }
+                                if (off >= 0i64 && import_table == 0i64 && off + nidx > table_lo[tableidx]) { fail BadWasm; }
+                                drop list_push(@elem_table, tableidx);
                                 drop list_push(@elem_off, off);
                                 drop list_push(@elem_at, elem_idx.count);
                                 drop list_push(@elem_n, nidx);
@@ -786,7 +849,7 @@ pub func:decode_module = Module(move string:data) {
                                             if (eop == 208u8) {
                                                 uint8:nul = relay byte_at(data, at);
                                                 at = at + 1i64;
-                                                if (nul != 112u8) { fail BadWasm; }
+                                                if (nul != 112u8 && nul != 111u8) { fail BadWasm; }
                                                 fi = 0i64 - 1i64;
                                             } else { fail BadWasm; }
                                         }
@@ -901,6 +964,14 @@ pub func:decode_module = Module(move string:data) {
         table_min: table_min,
         table_max: table_max,
         table_has_max: table_has_max,
+        table_elem: move(table_elem),
+        table_lo: move(table_lo),
+        table_hi: move(table_hi),
+        table_has: move(table_has),
+        table_base: move(table_base),
+        ret_ty: move(ret_ty),
+        ret_at: move(ret_at),
+        elem_table: move(elem_table),
         elem_off: move(elem_off),
         elem_at: move(elem_at),
         elem_n: move(elem_n),

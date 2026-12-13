@@ -67,7 +67,30 @@ def matches(expected, got):
         if value == "nan:arithmetic":
             return is_nan(bits, width)
         return bits == int(value)
+    if kind in ("funcref", "externref"):
+        prefix = kind + " "
+        if not got.startswith(prefix):
+            return False
+        shown = got[len(prefix):]
+        if value in (None, "null"):
+            return shown == "null"
+        return shown == str(int(value))
     return False
+
+
+def match_line(expected, got):
+    if not expected:
+        return got == "void"
+    if len(expected) == 1:
+        return matches(expected[0], got)
+    parts = got.split(" ")
+    if len(parts) != 2 * len(expected):
+        return False
+    for index, item in enumerate(expected):
+        piece = parts[index * 2] + " " + parts[index * 2 + 1]
+        if not matches(item, piece):
+            return False
+    return True
 
 
 def script_name(field):
@@ -83,7 +106,11 @@ def script_line(field, args):
     parts = [script_name(field)]
     for arg in args:
         parts.append(arg["type"])
-        parts.append(str(int(arg["value"])))
+        value = arg.get("value")
+        if value in (None, "null"):
+            parts.append("null")
+        else:
+            parts.append(str(int(value)))
     return " ".join(parts)
 
 
@@ -163,7 +190,7 @@ def run_store_file(name, commands):
             elif kind == "assert_exhaustion":
                 expect = "exhaust"
             elif kind == "assert_return" and cmd["expected"]:
-                expect = cmd["expected"][0]
+                expect = cmd["expected"]
             checks.append((expect, cmd["line"]))
             continue
         filename = cmd.get("filename", "")
@@ -203,7 +230,7 @@ def run_store_file(name, commands):
         elif expect in ("trap", "exhaust", "void"):
             ok = got == expect
         else:
-            ok = matches(expect, got)
+            ok = match_line(expect, got)
         if ok:
             passed += 1
         else:
@@ -245,7 +272,10 @@ def run_file(name):
             elif kind == "void":
                 ok = got == "void"
             else:
-                ok = matches(kind, got)
+                if isinstance(kind, list):
+                    ok = match_line(kind, got)
+                else:
+                    ok = matches(kind, got)
             if ok:
                 passed += 1
             else:
@@ -324,11 +354,8 @@ def run_file(name):
                 expected = cmd["expected"]
                 if len(expected) == 0:
                     pending.append((script_line(action["field"], action.get("args", [])), "void", cmd["line"]))
-                elif len(expected) == 1:
-                    pending.append((script_line(action["field"], action.get("args", [])), expected[0], cmd["line"]))
                 else:
-                    failed += 1
-                    notes.append(f"line {cmd['line']} multi-value return")
+                    pending.append((script_line(action["field"], action.get("args", [])), expected, cmd["line"]))
             elif kind == "assert_trap":
                 pending.append((script_line(action["field"], action.get("args", [])), "trap", cmd["line"]))
             elif kind == "assert_exhaustion":

@@ -1,5 +1,21 @@
 # WebAssembly notes
 
+Multi-value and the Wasm 1.0-adjacent reference instructions are in. A function and a block can return more than one value. A function body that leaves the wrong number of results is rejected, and a block that declares two results and yields one is rejected. `funcref` and `externref` values, `ref.null`, `ref.is_null`, `ref.func`, `table.get`, and `table.set` run. Typed function references, SIMD, GC, and exceptions are not in this turn.
+
+Converted `wg-2.0` files, run with `wast2json` 1.0.36 output under `/tmp/wasm-mv`, all pass: `ref_null` 2, `ref_is_null` 15, `ref_func` 13, `table_get` 15, `table_set` 25, `func` 168, `block` 222, `call` 90, `if` 240, `br` 96, `loop` 119, `call_indirect` 169, `select` 146, and `return` 83. That is 1403 commands, 0 failed, 0 skipped.
+
+Checked traps: `call_indirect` of a null table entry traps. `table.get` past the table traps. `table.get` of a null slot returns a null `funcref`. The converted `table_get` file expects that null result, and a local module printed `funcref null` for the empty slot and `trap` for the null call.
+
+The 105 local cases still match the reference. The five text samples still match the `wat2wasm` binaries. The past-1.0 files still pass 6412 commands, fail 0, skip 0.
+
+The Wasm 1.0 rerun is no longer fully green. 70 of the 73 files still pass. 18475 commands passed, 5 failed, 0 skipped. The five failures are the 1.0 cases that require rejection of the features this turn adds:
+
+- `func.wast` lines 493 and 497, invalid result arity. A function with two results now instantiates.
+- `type.wast` lines 53 and 57, invalid result arity. A type with two results is now accepted.
+- `imports.wast` line 318, multiple tables. A second table is now accepted.
+
+One validator cannot both keep those five rejections and accept multi-value and multiple tables. There is no Wasm 1.0 mode flag. No compiler bug appeared. The port still uses no `wild`.
+
 Reference for this turn: `.tools/wasm_ref`, built from `wasm_ref.c`. Integer modules come from `.tools/wasm_suite`. Memory and global modules come from `.tools/wasm_mem`. The first float module comes from `.tools/wasm_float`. The remaining float module and the table module come from `.tools/wasm_more`. The start-function modules come from `.tools/wasm_start`.
 
 `output/runs.txt` has 105 cases. All 105 match the reference on exit status and printed result.

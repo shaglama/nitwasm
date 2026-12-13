@@ -1,6 +1,8 @@
 # WebAssembly issues
 
-No case in `output/runs.txt` disagrees with `.tools/wasm_ref`.
+The 105 local cases in `output/runs.txt` still match `.tools/wasm_ref`.
+
+This turn added multi-value results and `funcref`/`externref` instructions. The converted slice passes 1403 commands. Five Wasm 1.0 commands now fail because the interpreter accepts multiple results and a second table: `func.wast` lines 493 and 497, `type.wast` lines 53 and 57, and `imports.wast` line 318. The 1.0 suite had required those modules to be invalid. No compiler bug appeared.
 
 The recorded suite covers the remaining float ops in `float2.wasm`, the funcref table and element segment in `table.wasm`, and the start function in `start.wasm`. An indirect type mismatch traps, which is what Wasm 1.0 and the reference do.
 

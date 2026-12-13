@@ -1072,6 +1072,11 @@ pub func:text_to_wasm = string(move string:src) {
                     if (relay peek(@t) == 36u8) {
                         string:ln = relay word(@t);
                         string:ty = relay word(@t);
+                        int64:di = 0i64;
+                        while (di < locals.count) decreases locals.count - di {
+                            if (locals[di].len > 0i64 && raw locals[di].eq(ln)) { fail BadWasm; }
+                            di = di + 1i64;
+                        }
                         drop list_push(@params, relay valtype(ty));
                         drop list_push(@locals, string_concat(ln, ""));
                     } else {
@@ -1099,6 +1104,11 @@ pub func:text_to_wasm = string(move string:src) {
                     if (relay peek(@t) == 36u8) {
                         string:ln = relay word(@t);
                         string:ty = relay word(@t);
+                        int64:di = 0i64;
+                        while (di < locals.count) decreases locals.count - di {
+                            if (locals[di].len > 0i64 && raw locals[di].eq(ln)) { fail BadWasm; }
+                            di = di + 1i64;
+                        }
                         drop list_push(@local_ty, relay valtype(ty));
                         drop list_push(@locals, string_concat(ln, ""));
                     } else {
@@ -1122,6 +1132,13 @@ pub func:text_to_wasm = string(move string:src) {
             int64:tyi = used_type;
             if (tyi < 0i64) {
                 tyi = relay add_type(@params, @rets, @pt, @rt, @pstart, @rstart);
+            }
+            if (fn.len > 0i64) {
+                int64:di = 0i64;
+                while (di < func_names.count) decreases func_names.count - di {
+                    if (func_names[di].len > 0i64 && raw func_names[di].eq(fn)) { fail BadWasm; }
+                    di = di + 1i64;
+                }
             }
             drop list_push(@func_names, string_concat(fn, ""));
             drop list_push(@func_ty, tyi);
