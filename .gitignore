@@ -1,0 +1,7 @@
+# build products
+wasm
+*.ll
+*.o
+__pycache__/
+# converted test suites are rebuilt, not committed
+suites/
