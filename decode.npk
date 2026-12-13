@@ -25,6 +25,17 @@ pub struct:Module = {
     List<int64>:local_ty;
     List<int64>:local_at;
     List<int64>:local_n;
+    int64:has_mem;
+    int64:mem_min;
+    int64:mem_max;
+    int64:mem_has_max;
+    List<int64>:global_ty;
+    List<int64>:global_mut;
+    List<int64>:global_val;
+    List<int64>:data_off;
+    List<uint8>:data_bytes;
+    List<int64>:data_at;
+    List<int64>:data_n;
     string:bytes;
 };
 
@@ -255,6 +266,20 @@ pub func:decode_module = Module(move string:data) {
     List<int64>:local_ty = raw list_init::<int64>(4i64);
     List<int64>:local_at = raw list_init::<int64>(4i64);
     List<int64>:local_n = raw list_init::<int64>(4i64);
+    int64:has_mem = 0i64;
+    int64:mem_min = 0i64;
+    int64:mem_max = 0i64;
+    int64:mem_has_max = 0i64;
+    List<int64>:global_ty = raw list_init::<int64>(4i64);
+    List<int64>:global_mut = raw list_init::<int64>(4i64);
+    List<int64>:global_val = raw list_init::<int64>(4i64);
+    List<int64>:data_off = raw list_init::<int64>(2i64);
+    List<uint8>:data_bytes = raw list_init::<uint8>(4i64);
+    List<int64>:data_at = raw list_init::<int64>(2i64);
+    List<int64>:data_n = raw list_init::<int64>(2i64);
+    int64:seen_mem = 0i64;
+    int64:seen_global = 0i64;
+    int64:seen_data = 0i64;
 
     int64:at = 8i64;
     int64:seen_type = 0i64;
@@ -280,7 +305,72 @@ pub func:decode_module = Module(move string:data) {
                     relay read_funcs(data, @at, stop, @funcs, types.count);
                     seen_func = 1i64;
                 } else {
-                    if (id == 7u8) {
+                    if (id == 5u8) {
+                    if (seen_mem != 0i64) { fail BadWasm; }
+                    int64:count = relay read_u32(data, @at);
+                    if (count != 1i64) { fail BadWasm; }
+                    int64:flags = relay read_u32(data, @at);
+                    mem_min = relay read_u32(data, @at);
+                    if (flags > 1i64 || mem_min > 16i64) { fail BadWasm; }
+                    if (flags == 1i64) {
+                        mem_max = relay read_u32(data, @at);
+                        if (mem_max < mem_min || mem_max > 16i64) { fail BadWasm; }
+                        mem_has_max = 1i64;
+                    }
+                    has_mem = 1i64;
+                    seen_mem = 1i64;
+                } else {
+                if (id == 6u8) {
+                    if (seen_global != 0i64) { fail BadWasm; }
+                    int64:count = relay read_u32(data, @at);
+                    int64:g = 0i64;
+                    while (g < count) decreases count - g {
+                        uint8:vt = relay byte_at(data, at);
+                        at = at + 1i64;
+                        uint8:mut = relay byte_at(data, at);
+                        at = at + 1i64;
+                        if (mut > 1u8) { fail BadWasm; }
+                        uint8:op = relay byte_at(data, at);
+                        at = at + 1i64;
+                        int64:imm = 0i64;
+                        if (vt == 127u8 && op == 65u8) { imm = relay read_i32(data, @at); }
+                        else {
+                            if (vt == 126u8 && op == 66u8) { imm = relay read_i64(data, @at); }
+                            else {
+                                if (vt == 125u8 && op == 67u8) {
+                                    int64:k = 0i64;
+                                    while (k < 4i64) decreases 4i64 - k {
+                                        uint8:piece = relay byte_at(data, at);
+                                        at = at + 1i64;
+                                        imm = imm | ((piece => int64) << (k * 8i64));
+                                        k = k + 1i64;
+                                    }
+                                } else {
+                                    if (vt == 124u8 && op == 68u8) {
+                                        uint64:bits = 0u64;
+                                        int64:k = 0i64;
+                                        while (k < 8i64) decreases 8i64 - k {
+                                            uint8:piece = relay byte_at(data, at);
+                                            at = at + 1i64;
+                                            bits = bits | ((piece => uint64) << ((k * 8i64) =>! uint64));
+                                            k = k + 1i64;
+                                        }
+                                        imm = bits =>! int64;
+                                    } else { fail BadWasm; }
+                                }
+                            }
+                        }
+                        uint8:fin = relay byte_at(data, at);
+                        at = at + 1i64;
+                        if (fin != 11u8) { fail BadWasm; }
+                        drop list_push(@global_ty, vt => int64);
+                        drop list_push(@global_mut, mut => int64);
+                        drop list_push(@global_val, imm);
+                        g = g + 1i64;
+                    }
+                    seen_global = 1i64;
+                } else {
+                if (id == 7u8) {
                         if (seen_export != 0i64) { fail BadWasm; }
                         relay read_exports(data, @at, stop, @names, @exports, funcs.count);
                         seen_export = 1i64;
@@ -290,9 +380,41 @@ pub func:decode_module = Module(move string:data) {
                             relay read_code(data, @at, stop, @code_at, @code_len, funcs.count, @types, @funcs, @param_ty, @type_at, @local_ty, @local_at, @local_n);
                             seen_code = 1i64;
                         } else {
-                            fail BadWasm;
+                            if (id == 11u8) {
+                                if (seen_data != 0i64 || has_mem == 0i64) { fail BadWasm; }
+                                int64:count = relay read_u32(data, @at);
+                                int64:seg = 0i64;
+                                while (seg < count) decreases count - seg {
+                                    int64:memidx = relay read_u32(data, @at);
+                                    if (memidx != 0i64) { fail BadWasm; }
+                                    uint8:op = relay byte_at(data, at);
+                                    at = at + 1i64;
+                                    if (op != 65u8) { fail BadWasm; }
+                                    int64:off = relay read_i32(data, @at);
+                                    uint8:fin = relay byte_at(data, at);
+                                    at = at + 1i64;
+                                    if (fin != 11u8) { fail BadWasm; }
+                                    int64:nbyte = relay read_u32(data, @at);
+                                    if (at + nbyte > stop) { fail BadWasm; }
+                                    drop list_push(@data_off, off);
+                                    drop list_push(@data_at, data_bytes.count);
+                                    drop list_push(@data_n, nbyte);
+                                    int64:k = 0i64;
+                                    while (k < nbyte) decreases nbyte - k {
+                                        drop list_push(@data_bytes, relay byte_at(data, at));
+                                        at = at + 1i64;
+                                        k = k + 1i64;
+                                    }
+                                    seg = seg + 1i64;
+                                }
+                                seen_data = 1i64;
+                            } else {
+                                fail BadWasm;
+                            }
                         }
                     }
+                }
+                }
                 }
             }
         }
@@ -311,6 +433,17 @@ pub func:decode_module = Module(move string:data) {
         local_ty: move(local_ty),
         local_at: move(local_at),
         local_n: move(local_n),
+        has_mem: has_mem,
+        mem_min: mem_min,
+        mem_max: mem_max,
+        mem_has_max: mem_has_max,
+        global_ty: move(global_ty),
+        global_mut: move(global_mut),
+        global_val: move(global_val),
+        data_off: move(data_off),
+        data_bytes: move(data_bytes),
+        data_at: move(data_at),
+        data_n: move(data_n),
         bytes: move(data)
     };
 };

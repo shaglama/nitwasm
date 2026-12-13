@@ -79,6 +79,34 @@ func:decimal64 = string(int64:value) {
     pass (string_concat(string_from_bytes(shown.ptr, shown.len), ""));
 };
 
+func:hex_digit = uint8(int64:nibble) never fails {
+    if (nibble < 10i64) { pass (nibble =>! uint8) +% 48u8; }
+    pass ((nibble - 10i64) =>! uint8) +% 97u8;
+};
+
+func:float_bits = string(int64:bits, int64:width) {
+    buffer:shown = buffer_new(4i64 + width);
+    if (width == 8i64) {
+        shown[0i64] = 102u8;
+        shown[1i64] = 51u8;
+        shown[2i64] = 50u8;
+    } else {
+        shown[0i64] = 102u8;
+        shown[1i64] = 54u8;
+        shown[2i64] = 52u8;
+    }
+    shown[3i64] = 32u8;
+    uint64:word = bits =>! uint64;
+    int64:i = 0i64;
+    while (i < width) decreases width - i {
+        int64:shift = (width - 1i64 - i) * 4i64;
+        uint64:nibble = (word >> (shift =>! uint64)) & 15u64;
+        shown[4i64 + i] = raw hex_digit(nibble =>! int64);
+        i = i + 1i64;
+    }
+    pass (string_concat(string_from_bytes(shown.ptr, shown.len), ""));
+};
+
 func:main = int32(cstring[]:argv) {
     NioW:out = raw nio_stdout();
     NioW:err = raw nio_stderr();
@@ -122,8 +150,11 @@ func:main = int32(cstring[]:argv) {
         exit 4i32;
     }
     int64:ret = export_ret(@module, name) ?! E9;
-    string:shown = decimal(ran.value) ?! E9;
+    string:shown = "";
+    if (ret == 127i64) { shown = decimal(ran.value) ?! E9; }
     if (ret == 126i64) { shown = decimal64(ran.value) ?! E9; }
+    if (ret == 125i64) { shown = float_bits(ran.value, 8i64) ?! E9; }
+    if (ret == 124i64) { shown = float_bits(ran.value, 16i64) ?! E9; }
     nio_line(@out, shown) ?! E9;
     nio_end(@out) ?! E9;
     nio_end(@err) ?| NIL;
@@ -148,6 +179,7 @@ func:failsafe = int32(Error:e) {
         (WildLeak)          { exit 97i32; },
         (StackExhausted)    { exit 98i32; },
         (MachineFault)      { exit 99i32; },
+        (CastRange)         { exit 104i32; },
         (ShiftRange)        { exit 100i32; },
         (DivByZero)         { exit 101i32; },
         (DivOverflow)       { exit 102i32; },
