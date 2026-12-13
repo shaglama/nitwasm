@@ -92,6 +92,16 @@ Start functions:
 - `start_trap.wasm` has a start function that executes `unreachable`. Instantiation traps before the export runs. Both print `trap` and exit 6.
 - `bad_start.wasm` names a start function whose type is `() -> i32`. Both exit 4.
 
+Official Wasm 1.0 core tests, remaining files:
+
+`run_core.py` now runs every converted `wg-1.0` core file that the first slice did not run, and it reruns the first 22 files. SIMD, GC, exceptions, reference types, and later proposals are not in this set. 73 files pass. 18050 commands passed. 0 failed. 430 commands were skipped because `wast2json` left them as text modules. The skip list, with source lines, is in `output/runs.txt`. The 105 local cases still match the reference.
+
+The new skips are `address` 1, `align` 46, `const` 30, `func` 16, `imports` 16, `int_literals` 20, `load` 13, `store` 7, `token` 2, `type` 2, and `utf8-invalid-encoding` 176. The earlier 101 text skips are unchanged.
+
+Interpreter fixes from the remaining files: reserved immediates are one byte, load and store alignment cannot exceed the natural alignment, signed and unsigned LEB unused bits are checked, custom section names must be UTF-8, a section must consume its declared size, duplicate exports and out-of-range export indexes are invalid, `copysign` runs, `br_if` keeps its branch value, unreachable code is checked with a polymorphic stack, and nested blocks start reachable. `exports.wast`, `imports.wast`, and `linking.wast` run in a store that keeps registered instances, shared memories, tables, and mutable globals. A failed instantiation does not write that shared state. A start trap still leaves the data and element writes.
+
+The instruction budget is 20000000. A hit reports exhaustion.
+
 Official Wasm 1.0 core tests, this slice:
 
 The converter is `.tools/bin/wast2json` 1.0.36. The spec tests are tag `wg-1.0`. There is no `local.wast`, `global.wast`, or `table.wast` in that tag. The files used are `local_get.wast`, `local_set.wast`, `local_tee.wast`, `globals.wast`, and `call_indirect.wast` for tables. SIMD, GC, exceptions, reference types, and later proposals were not run.

@@ -108,6 +108,7 @@ cases: 105
 matches: 105
 differences: 0
 
+
 official Wasm 1.0 core, converted from spec tag wg-1.0 with wast2json 1.0.36
 i32 pass commands 442 skipped 0
 i64 pass commands 388 skipped 0
@@ -116,24 +117,508 @@ local_get pass commands 35 skipped 0
 local_set pass commands 52 skipped 0
 local_tee pass commands 96 skipped 0
 call pass commands 81 skipped 0
-block pass commands 168 skipped 2 text modules
-loop pass commands 78 skipped 2 text modules
-if pass commands 140 skipped 10 text modules
+block pass commands 168 skipped 2
+loop pass commands 78 skipped 2
+if pass commands 140 skipped 10
 br pass commands 83 skipped 0
 br_if pass commands 117 skipped 0
 return pass commands 83 skipped 0
 memory pass commands 63 skipped 0
 data pass commands 20 skipped 0
 globals pass commands 73 skipped 0
-call_indirect pass commands 140 skipped 11 text modules
+call_indirect pass commands 140 skipped 11
 elem pass commands 31 skipped 0
 start pass commands 14 skipped 0
-float_literals pass commands 83 skipped 76 text modules
+float_literals pass commands 83 skipped 76
 f32 pass commands 2511 skipped 0
 f64 pass commands 2511 skipped 0
+address pass commands 238 skipped 1
+align pass commands 85 skipped 46
+binary-leb128 pass commands 56 skipped 0
+binary pass commands 66 skipped 0
+break-drop pass commands 3 skipped 0
+br_table pass commands 167 skipped 0
+comments pass commands 0 skipped 0
+const pass commands 300 skipped 30
+custom pass commands 7 skipped 0
+endianness pass commands 68 skipped 0
+exports pass commands 28 skipped 0
+f32_bitwise pass commands 363 skipped 0
+f32_cmp pass commands 2406 skipped 0
+f64_bitwise pass commands 363 skipped 0
+f64_cmp pass commands 2406 skipped 0
+fac pass commands 6 skipped 0
+float_exprs pass commands 804 skipped 0
+float_memory pass commands 84 skipped 0
+float_misc pass commands 440 skipped 0
+forward pass commands 4 skipped 0
+func_ptrs pass commands 33 skipped 0
+func pass commands 104 skipped 16
+imports pass commands 93 skipped 16
+inline-module pass commands 0 skipped 0
+int_exprs pass commands 89 skipped 0
+int_literals pass commands 30 skipped 20
+labels pass commands 28 skipped 0
+left-to-right pass commands 95 skipped 0
+linking pass commands 94 skipped 0
+load pass commands 83 skipped 13
+memory_grow pass commands 89 skipped 0
+memory_redundancy pass commands 7 skipped 0
+memory_size pass commands 38 skipped 0
+memory_trap pass commands 171 skipped 0
+names pass commands 479 skipped 0
+nop pass commands 87 skipped 0
+select pass commands 110 skipped 0
+skip-stack-guard-page pass commands 10 skipped 0
+stack pass commands 3 skipped 0
+store pass commands 60 skipped 7
+switch pass commands 27 skipped 0
+token pass commands 0 skipped 2
+traps pass commands 32 skipped 0
+type pass commands 2 skipped 2
+unreachable pass commands 61 skipped 0
+unreached-invalid pass commands 111 skipped 0
+unwind pass commands 49 skipped 0
+utf8-custom-section-id pass commands 176 skipped 0
+utf8-import-field pass commands 176 skipped 0
+utf8-import-module pass commands 176 skipped 0
+utf8-invalid-encoding pass commands 0 skipped 176
 
-official files: 22
-official pass: 22
+official files: 73
+official pass: 73
 official fail: 0
-official commands passed: 7643
-official commands skipped: 101
+official commands passed: 18050
+official commands failed: 0
+official commands skipped: 430
+
+text-only commands skipped because the binary interpreter cannot load them:
+line 1114 text module
+line 1118 text module
+line 463 text module
+line 467 text module
+line 895 text module
+line 899 text module
+line 903 text module
+line 907 text module
+line 911 text module
+line 915 text module
+line 919 text module
+line 923 text module
+line 927 text module
+line 931 text module
+line 594 text module
+line 606 text module
+line 618 text module
+line 630 text module
+line 642 text module
+line 654 text module
+line 664 text module
+line 671 text module
+line 681 text module
+line 691 text module
+line 701 text module
+line 204 text module
+line 208 text module
+line 212 text module
+line 216 text module
+line 220 text module
+line 224 text module
+line 228 text module
+line 232 text module
+line 236 text module
+line 240 text module
+line 244 text module
+line 248 text module
+line 252 text module
+line 256 text module
+line 260 text module
+line 264 text module
+line 268 text module
+line 272 text module
+line 276 text module
+line 280 text module
+line 284 text module
+line 288 text module
+line 292 text module
+line 296 text module
+line 300 text module
+line 304 text module
+line 308 text module
+line 312 text module
+line 316 text module
+line 320 text module
+line 324 text module
+line 328 text module
+line 332 text module
+line 336 text module
+line 340 text module
+line 344 text module
+line 348 text module
+line 352 text module
+line 357 text module
+line 361 text module
+line 365 text module
+line 369 text module
+line 373 text module
+line 377 text module
+line 381 text module
+line 385 text module
+line 389 text module
+line 393 text module
+line 397 text module
+line 401 text module
+line 405 text module
+line 409 text module
+line 413 text module
+line 417 text module
+line 421 text module
+line 425 text module
+line 429 text module
+line 433 text module
+line 437 text module
+line 441 text module
+line 445 text module
+line 449 text module
+line 453 text module
+line 457 text module
+line 461 text module
+line 465 text module
+line 469 text module
+line 473 text module
+line 477 text module
+line 481 text module
+line 485 text module
+line 489 text module
+line 493 text module
+line 497 text module
+line 501 text module
+line 505 text module
+line 207 text module
+line 28 text module
+line 34 text module
+line 40 text module
+line 46 text module
+line 52 text module
+line 58 text module
+line 64 text module
+line 70 text module
+line 76 text module
+line 82 text module
+line 88 text module
+line 94 text module
+line 100 text module
+line 106 text module
+line 112 text module
+line 118 text module
+line 124 text module
+line 130 text module
+line 136 text module
+line 142 text module
+line 148 text module
+line 154 text module
+line 160 text module
+line 166 text module
+line 172 text module
+line 178 text module
+line 184 text module
+line 190 text module
+line 197 text module
+line 203 text module
+line 209 text module
+line 215 text module
+line 221 text module
+line 227 text module
+line 233 text module
+line 239 text module
+line 245 text module
+line 251 text module
+line 257 text module
+line 263 text module
+line 269 text module
+line 275 text module
+line 281 text module
+line 287 text module
+line 293 text module
+line 299 text module
+line 8 text module
+line 12 text module
+line 19 text module
+line 23 text module
+line 30 text module
+line 34 text module
+line 41 text module
+line 45 text module
+line 60 text module
+line 64 text module
+line 68 text module
+line 72 text module
+line 79 text module
+line 83 text module
+line 90 text module
+line 94 text module
+line 107 text module
+line 111 text module
+line 115 text module
+line 119 text module
+line 126 text module
+line 130 text module
+line 137 text module
+line 141 text module
+line 151 text module
+line 155 text module
+line 160 text module
+line 164 text module
+line 169 text module
+line 173 text module
+line 387 text module
+line 394 text module
+line 401 text module
+line 408 text module
+line 415 text module
+line 422 text module
+line 429 text module
+line 436 text module
+line 443 text module
+line 450 text module
+line 639 text module
+line 643 text module
+line 647 text module
+line 651 text module
+line 655 text module
+line 659 text module
+line 501 text module
+line 505 text module
+line 509 text module
+line 513 text module
+line 518 text module
+line 522 text module
+line 526 text module
+line 530 text module
+line 535 text module
+line 539 text module
+line 543 text module
+line 547 text module
+line 552 text module
+line 556 text module
+line 560 text module
+line 564 text module
+line 72 text module
+line 76 text module
+line 80 text module
+line 84 text module
+line 88 text module
+line 92 text module
+line 96 text module
+line 100 text module
+line 104 text module
+line 108 text module
+line 113 text module
+line 117 text module
+line 121 text module
+line 125 text module
+line 129 text module
+line 133 text module
+line 137 text module
+line 141 text module
+line 145 text module
+line 149 text module
+line 214 text module
+line 221 text module
+line 228 text module
+line 235 text module
+line 242 text module
+line 249 text module
+line 257 text module
+line 264 text module
+line 271 text module
+line 279 text module
+line 286 text module
+line 294 text module
+line 301 text module
+line 58 text module
+line 65 text module
+line 73 text module
+line 81 text module
+line 88 text module
+line 96 text module
+line 103 text module
+line 4 text module
+line 8 text module
+line 44 text module
+line 48 text module
+line 1 text module
+line 2 text module
+line 3 text module
+line 4 text module
+line 5 text module
+line 6 text module
+line 7 text module
+line 8 text module
+line 9 text module
+line 10 text module
+line 11 text module
+line 12 text module
+line 13 text module
+line 14 text module
+line 15 text module
+line 16 text module
+line 17 text module
+line 18 text module
+line 19 text module
+line 20 text module
+line 21 text module
+line 22 text module
+line 23 text module
+line 24 text module
+line 25 text module
+line 26 text module
+line 27 text module
+line 28 text module
+line 29 text module
+line 30 text module
+line 31 text module
+line 32 text module
+line 33 text module
+line 34 text module
+line 35 text module
+line 36 text module
+line 37 text module
+line 38 text module
+line 39 text module
+line 40 text module
+line 41 text module
+line 42 text module
+line 43 text module
+line 44 text module
+line 45 text module
+line 46 text module
+line 47 text module
+line 48 text module
+line 49 text module
+line 50 text module
+line 51 text module
+line 52 text module
+line 53 text module
+line 54 text module
+line 55 text module
+line 56 text module
+line 57 text module
+line 58 text module
+line 59 text module
+line 60 text module
+line 61 text module
+line 62 text module
+line 63 text module
+line 64 text module
+line 65 text module
+line 66 text module
+line 67 text module
+line 68 text module
+line 69 text module
+line 70 text module
+line 71 text module
+line 72 text module
+line 73 text module
+line 74 text module
+line 75 text module
+line 76 text module
+line 77 text module
+line 78 text module
+line 79 text module
+line 80 text module
+line 81 text module
+line 82 text module
+line 83 text module
+line 84 text module
+line 85 text module
+line 86 text module
+line 87 text module
+line 88 text module
+line 89 text module
+line 90 text module
+line 91 text module
+line 92 text module
+line 93 text module
+line 94 text module
+line 95 text module
+line 96 text module
+line 97 text module
+line 98 text module
+line 99 text module
+line 100 text module
+line 101 text module
+line 102 text module
+line 103 text module
+line 104 text module
+line 105 text module
+line 106 text module
+line 107 text module
+line 108 text module
+line 109 text module
+line 110 text module
+line 111 text module
+line 112 text module
+line 113 text module
+line 114 text module
+line 115 text module
+line 116 text module
+line 117 text module
+line 118 text module
+line 119 text module
+line 120 text module
+line 121 text module
+line 122 text module
+line 123 text module
+line 124 text module
+line 125 text module
+line 126 text module
+line 127 text module
+line 128 text module
+line 129 text module
+line 130 text module
+line 131 text module
+line 132 text module
+line 133 text module
+line 134 text module
+line 135 text module
+line 136 text module
+line 137 text module
+line 138 text module
+line 139 text module
+line 140 text module
+line 141 text module
+line 142 text module
+line 143 text module
+line 144 text module
+line 145 text module
+line 146 text module
+line 147 text module
+line 148 text module
+line 149 text module
+line 150 text module
+line 151 text module
+line 152 text module
+line 153 text module
+line 154 text module
+line 155 text module
+line 156 text module
+line 157 text module
+line 158 text module
+line 159 text module
+line 160 text module
+line 161 text module
+line 162 text module
+line 163 text module
+line 164 text module
+line 165 text module
+line 166 text module
+line 167 text module
+line 168 text module
+line 169 text module
+line 170 text module
+line 171 text module
+line 172 text module
+line 173 text module
+line 174 text module
+line 175 text module
+line 176 text module

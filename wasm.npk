@@ -147,6 +147,42 @@ func:main = int32(cstring[]:argv) {
     NioW:out = raw nio_stdout();
     NioW:err = raw nio_stderr();
 
+    if (argv.len == 3i64) {
+        string:flag = string_from_bytes(argv[1i64].ptr, argv[1i64].len);
+        if (raw flag.eq("--store")) {
+            string:script_path = string_from_bytes(argv[2i64].ptr, argv[2i64].len);
+            cstring:script_c = to_cstring(script_path) ?! E9;
+            Result<string>:script_got = read_file(script_c);
+            if (script_got.is_error) {
+                nio_line(@err, "could not read the file") ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 3i32;
+            }
+            string:script = move(script_got.value);
+            Result<List<string>>:ran_store = run_store(script);
+            if (ran_store.is_error) {
+                if (ran_store.err == Trap) {
+                    nio_line(@out, "trap") ?| NIL;
+                    nio_end(@out) ?| NIL;
+                    nio_end(@err) ?| NIL;
+                    exit 6i32;
+                }
+                nio_line(@err, "bad wasm") ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 4i32;
+            }
+            List<string>:lines = move(ran_store.value);
+            int64:li = 0i64;
+            while (li < lines.count) decreases lines.count - li {
+                nio_line(@out, string_concat(lines[li], "")) ?! E9;
+                li = li + 1i64;
+            }
+            nio_end(@out) ?! E9;
+            nio_end(@err) ?| NIL;
+            exit 0i32;
+        }
+    }
+
     if (argv.len == 4i64) {
         string:flag = string_from_bytes(argv[1i64].ptr, argv[1i64].len);
         if (raw flag.eq("--share")) {

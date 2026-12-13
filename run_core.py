@@ -17,6 +17,16 @@ FILES = [
     "call", "block", "loop", "if", "br", "br_if", "return", "memory",
     "data", "globals", "call_indirect", "elem", "start", "float_literals",
     "f32", "f64",
+    "address", "align", "binary-leb128", "binary", "break-drop", "br_table",
+    "comments", "const", "custom", "endianness", "exports", "f32_bitwise",
+    "f32_cmp", "f64_bitwise", "f64_cmp", "fac", "float_exprs", "float_memory",
+    "float_misc", "forward", "func_ptrs", "func", "imports", "inline-module",
+    "int_exprs", "int_literals", "labels", "left-to-right", "linking", "load",
+    "memory_grow", "memory_redundancy", "memory_size", "memory_trap", "names",
+    "nop", "select", "skip-stack-guard-page", "stack", "store", "switch",
+    "token", "traps", "type", "unreachable", "unreached-invalid", "unwind",
+    "utf8-custom-section-id", "utf8-import-field", "utf8-import-module",
+    "utf8-invalid-encoding",
 ]
 
 
@@ -59,8 +69,17 @@ def matches(expected, got):
     return False
 
 
+def script_name(field):
+    raw = field.encode("utf-8")
+    if field == "":
+        return "#-"
+    if field.startswith("#") or any(ch.isspace() or ord(ch) < 32 for ch in field):
+        return "#" + raw.hex()
+    return field
+
+
 def script_line(field, args):
-    parts = [field]
+    parts = [script_name(field)]
     for arg in args:
         parts.append(arg["type"])
         parts.append(str(int(arg["value"])))
@@ -85,9 +104,94 @@ def instantiate(module):
     return proc.returncode
 
 
+def needs_store(commands):
+    for cmd in commands:
+        if cmd["type"] == "register":
+            return True
+        action = cmd.get("action") or {}
+        if action.get("module"):
+            return True
+    return False
+
+
+def run_store_file(name, commands):
+    folder = CORE / name
+    lines = []
+    checks = []
+    named = {}
+    current = None
+    passed = failed = skipped = 0
+    notes = []
+    for cmd in commands:
+        kind = cmd["type"]
+        if kind == "module":
+            current = cmd["filename"]
+            if cmd.get("name"):
+                named[cmd["name"]] = current
+            lines.append("load " + str(folder / current))
+            continue
+        if kind == "register":
+            lines.append("reg " + cmd["as"])
+            continue
+        if kind in ("assert_return", "assert_trap", "assert_exhaustion", "action"):
+            action = cmd["action"]
+            path = current
+            if action.get("module"):
+                path = named[action["module"]]
+            if action.get("type") == "get":
+                lines.append("get " + str(folder / path) + " " + script_name(action["field"]))
+            else:
+                lines.append("call " + str(folder / path) + " " + script_line(action["field"], action.get("args", [])))
+            expect = "void"
+            if kind == "assert_trap":
+                expect = "trap"
+            elif kind == "assert_exhaustion":
+                expect = "exhaust"
+            elif kind == "assert_return" and cmd["expected"]:
+                expect = cmd["expected"][0]
+            checks.append((expect, cmd["line"]))
+            continue
+        filename = cmd.get("filename", "")
+        if filename.endswith(".wat") or cmd.get("module_type") == "text":
+            skipped += 1
+            notes.append(f"line {cmd['line']} text module")
+            continue
+        if kind in ("assert_invalid", "assert_malformed", "assert_unlinkable", "assert_uninstantiable"):
+            lines.append("try " + str(folder / filename))
+            checks.append((kind, cmd["line"]))
+            continue
+        failed += 1
+        notes.append(f"line {cmd['line']} unhandled {kind}")
+    script = Path("/tmp/wasm-store-script.txt")
+    script.write_text("\n".join(lines) + "\n")
+    proc = subprocess.run([str(WASM), "--store", str(script)], capture_output=True, text=True)
+    out = proc.stdout.splitlines()
+    if proc.returncode != 0 or len(out) != len(checks):
+        failed += len(checks)
+        notes.append(f"store exit {proc.returncode} lines {len(out)}/{len(checks)} {proc.stderr.strip()}")
+        return passed, failed, skipped, notes
+    for (expect, line), got in zip(checks, out):
+        if expect in ("assert_invalid", "assert_malformed", "assert_unlinkable"):
+            ok = got == "bad"
+        elif expect == "assert_uninstantiable":
+            ok = got == "trap"
+        elif expect in ("trap", "exhaust", "void"):
+            ok = got == expect
+        else:
+            ok = matches(expect, got)
+        if ok:
+            passed += 1
+        else:
+            failed += 1
+            notes.append(f"line {line} got {got}")
+    return passed, failed, skipped, notes
+
+
 def run_file(name):
     folder = CORE / name
     commands = json.loads((folder / f"{name}.json").read_text())["commands"]
+    if needs_store(commands):
+        return run_store_file(name, commands)
     current = None
     pair_host = None
     registered = False
@@ -181,6 +285,16 @@ def run_file(name):
                 failed += 1
                 notes.append(f"line {cmd['line']} host invoke needs shared table replay")
                 continue
+            if action.get("type") == "get":
+                flush()
+                code, out, err = run_script(folder / current, ["get:" + script_name(action["field"])])
+                expected = cmd["expected"][0]
+                if code == 0 and out and matches(expected, out[0]):
+                    passed += 1
+                else:
+                    failed += 1
+                    notes.append(f"line {cmd['line']} get {action['field']} exit {code} {out} {err.strip()}")
+                continue
             if kind == "assert_return":
                 expected = cmd["expected"]
                 if len(expected) == 0:
@@ -231,7 +345,7 @@ def main():
         passed, failed, skipped, notes = run_file(name)
         status = "pass" if failed == 0 else "fail"
         print(f"{name} {status} pass {passed} fail {failed} skipped {skipped}")
-        for note in notes[:12]:
+        for note in notes:
             print("  " + note)
 
 
