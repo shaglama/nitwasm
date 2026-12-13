@@ -12,7 +12,7 @@ finding	file	mode	export	expect	heavy
 05	05-gs1.wasm	--post	go	7	
 05	05-gset.wasm	--post	go	1	
 05	05-multi-table-grow.wasm	--post	f	1305110	
-05	05-multi-table-grow.wasm	--post	g	49	
+05	05-multi-table-grow.wasm	--post	g	9	
 05	05-ts2.wasm	--post	go	2	
 06	06-ex.wasm	--post	go	65	
 07	07-d07-tableinit-nonzero.wasm	--post	f	2	
