@@ -73,6 +73,33 @@ def matches(expected, got):
         if value == "nan:arithmetic":
             return is_nan(bits, width)
         return bits == int(value)
+    if kind == "v128":
+        parts = got.split()
+        if len(parts) != 17 or parts[0] != "v128":
+            return False
+        raw = [int(piece) for piece in parts[1:]]
+        lane = expected.get("lane_type")
+        width = {"i8": 1, "i16": 2, "i32": 4, "i64": 8, "f32": 4, "f64": 8}[lane]
+        lanes = []
+        for start in range(0, 16, width):
+            bits = 0
+            for offset, byte in enumerate(raw[start:start + width]):
+                bits |= byte << (8 * offset)
+            lanes.append(bits)
+        for bits, want in zip(lanes, value):
+            if lane in ("f32", "f64"):
+                size = 32 if lane == "f32" else 64
+                if want == "nan:canonical":
+                    if not canonical(bits, size):
+                        return False
+                elif want == "nan:arithmetic":
+                    if not is_nan(bits, size):
+                        return False
+                elif bits != int(want):
+                    return False
+            elif bits != int(want):
+                return False
+        return True
     if kind in ("funcref", "externref"):
         prefix = kind + " "
         if not got.startswith(prefix):
@@ -115,6 +142,19 @@ def script_line(field, args):
         value = arg.get("value")
         if value in (None, "null"):
             parts.append("null")
+        elif arg["type"] == "v128":
+            lane = arg.get("lane_type", "i8")
+            width = {"i8": 1, "i16": 2, "i32": 4, "i64": 8, "f32": 4, "f64": 8}[lane]
+            raw = []
+            for item in value:
+                bits = 0 if isinstance(item, str) and item.startswith("nan:") else int(item)
+                if isinstance(item, str) and item == "nan:canonical":
+                    bits = 0x7FC00000 if lane == "f32" else 0x7FF8000000000000
+                elif isinstance(item, str) and item.startswith("nan:"):
+                    bits = 0x7FC00001 if lane == "f32" else 0x7FF8000000000001
+                for offset in range(width):
+                    raw.append(str((bits >> (8 * offset)) & 255))
+            parts.extend(raw)
         else:
             parts.append(str(int(value)))
     return " ".join(parts)

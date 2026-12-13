@@ -1,6 +1,7 @@
 mod:exec;
 use "./decode.npk".*;
 use "./text.npk".*;
+use "./vectors.npk".*;
 use "../../../nitpick/lib/nio.npk".*;
 
 error:E9;
@@ -254,10 +255,10 @@ func:nearest32 = int64(int64:bits) never fails {
     if (back != x && x < 0.0f32) { fl = fl - 1i64; }
     flt32:base = fl =>! flt32;
     flt32:diff = x - base;
-    int64:pickv = fl;
-    if (diff > 0.5f32) { pickv = fl + 1i64; }
-    if (diff == 0.5f32 && (fl % 2i64) != 0i64) { pickv = fl + 1i64; }
-    pass raw f32_bits(pickv =>! flt32);
+    int64:lane_pickv = fl;
+    if (diff > 0.5f32) { lane_pickv = fl + 1i64; }
+    if (diff == 0.5f32 && (fl % 2i64) != 0i64) { lane_pickv = fl + 1i64; }
+    pass raw f32_bits(lane_pickv =>! flt32);
 };
 
 func:ceil64 = int64(int64:bits) never fails {
@@ -300,10 +301,10 @@ func:nearest64 = int64(int64:bits) never fails {
     if (back != x && x < 0.0f64) { fl = fl - 1i64; }
     flt64:base = fl =>! flt64;
     flt64:diff = x - base;
-    int64:pickv = fl;
-    if (diff > 0.5f64) { pickv = fl + 1i64; }
-    if (diff == 0.5f64 && (fl % 2i64) != 0i64) { pickv = fl + 1i64; }
-    pass raw f64_bits(pickv =>! flt64);
+    int64:lane_pickv = fl;
+    if (diff > 0.5f64) { lane_pickv = fl + 1i64; }
+    if (diff == 0.5f64 && (fl % 2i64) != 0i64) { lane_pickv = fl + 1i64; }
+    pass raw f64_bits(lane_pickv =>! flt64);
 };
 
 func:min32 = int64(int64:left, int64:right) never fails {
@@ -581,6 +582,21 @@ func:skip_imm = int64(string:data, int64:at, uint8:op) {
     if (op == 35u8 || op == 36u8) {
         int64:cursor = at;
         discard(relay read_u32(data, @cursor));
+        pass cursor;
+    }
+    if (op == 253u8) {
+        int64:cursor = at;
+        int64:sub = relay read_u32(data, @cursor);
+        int64:shape = relay simd_shape(sub);
+        if (shape == 18i64 || shape == 13i64) { cursor = cursor + 16i64; }
+        if (shape >= 14i64 && shape <= 17i64) {
+            discard(relay read_u32(data, @cursor));
+            discard(relay read_u32(data, @cursor));
+            if (shape == 16i64 || shape == 17i64) { cursor = cursor + 1i64; }
+        }
+        if (shape == 8i64 || shape == 9i64 || shape == 10i64 || shape == 11i64 || shape == 12i64) {
+            cursor = cursor + 1i64;
+        }
         pass cursor;
     }
     pass at;
@@ -1019,10 +1035,10 @@ func:validate = NIL(Module->:m, int64:fi) {
                                                     if (kinds[kinds.count - 1i64] != 127i64) { fail BadWasm; }
                                                     if (kinds[kinds.count - 2i64] != kinds[kinds.count - 3i64]) { fail BadWasm; }
                                                     if (relay is_ref(kinds[kinds.count - 2i64]) != 0i64) { fail BadWasm; }
-                                                    int64:picked = kinds[kinds.count - 2i64];
+                                                    int64:lane_picked = kinds[kinds.count - 2i64];
                                                     List<int64>: next_kinds = relay drop_to(@kinds, kinds.count - 3i64);
                                                     kinds = move(next_kinds);
-                                                    drop list_push(@kinds, picked);
+                                                    drop list_push(@kinds, lane_picked);
                                                 }
                                             } else {
                                                 if (op == 32u8 || op == 33u8 || op == 34u8) {
@@ -1305,7 +1321,319 @@ func:sat_trunc = int64(flt64:a, int64:sub) {
     pass low +% (9223372036854775807i64 +% 1i64);
 };
 
-func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, int64:linked, int64:slot, List<Module>->:mods, List<List<uint8>>->:mems, List<List<int64>>->:gbank, List<List<int64>>->:tbanks, List<int64>->:link_slot, List<int64>->:link_fn, List<int64>->:link_base, List<int64>->:gown, List<int64>->:gidx, List<int64>->:gbase, List<int64>->:mem_owner, List<int64>->:tab_owner, List<int64>->:mem_cap, List<int64>->:drops, List<List<int64>>->:drop_banks, List<int64>->:produced, List<int64>->:produced_ty) {
+
+func:vec_at = NIL(List<int64>->:vals, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:lo, List<int64>->:hi) {
+    if (vals.count < 1i64) { fail BadWasm; }
+    int64:idx = (<-vals)[vals.count - 1i64];
+    if (idx < 0i64 || idx >= vlo.count) { fail BadWasm; }
+    (<-lo)[0i64] = (<-vlo)[idx];
+    (<-hi)[0i64] = (<-vhi)[idx];
+    pass NIL;
+};
+
+func:vec_pop = NIL(List<int64>->:vals, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:lo, List<int64>->:hi) {
+    relay vec_at(vals, vlo, vhi, lo, hi);
+    pass NIL;
+};
+
+func:vec_push = int64(List<int64>->:vlo, List<int64>->:vhi, int64:lo, int64:hi) {
+    drop list_push(vlo, lo);
+    drop list_push(vhi, hi);
+    pass vlo.count - 1i64;
+};
+
+func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List<int64>->:vlo, List<int64>->:vhi, int64:linked, int64:inst, List<uint8>->:mem, List<List<uint8>>->:mems, List<int64>->:mem_owner) {
+    int64:sub = relay read_u32(m.bytes, at);
+    if (relay simd_known(sub) == 0i64) { fail BadWasm; }
+    int64:shape = relay simd_shape(sub);
+    List<int64>:alo = raw list_init::<int64>(1i64);
+    List<int64>:ahi = raw list_init::<int64>(1i64);
+    List<int64>:blo = raw list_init::<int64>(1i64);
+    List<int64>:bhi = raw list_init::<int64>(1i64);
+    List<int64>:clo = raw list_init::<int64>(1i64);
+    List<int64>:chi = raw list_init::<int64>(1i64);
+    List<int64>:olo = raw list_init::<int64>(1i64);
+    List<int64>:ohi = raw list_init::<int64>(1i64);
+    drop list_push(@alo, 0i64);
+    drop list_push(@ahi, 0i64);
+    drop list_push(@blo, 0i64);
+    drop list_push(@bhi, 0i64);
+    drop list_push(@clo, 0i64);
+    drop list_push(@chi, 0i64);
+    drop list_push(@olo, 0i64);
+    drop list_push(@ohi, 0i64);
+    if (shape == 18i64) {
+        int64:lo = 0i64;
+        int64:hi = 0i64;
+        int64:k = 0i64;
+        while (k < 8i64) decreases 8i64 - k {
+            uint8:piece = relay byte_at(m.bytes, <-at);
+            (<-at) = (<-at) + 1i64;
+            lo = lo | ((piece => int64) << (k * 8i64));
+            k = k + 1i64;
+        }
+        k = 0i64;
+        while (k < 8i64) decreases 8i64 - k {
+            uint8:piece = relay byte_at(m.bytes, <-at);
+            (<-at) = (<-at) + 1i64;
+            hi = hi | ((piece => int64) << (k * 8i64));
+            k = k + 1i64;
+        }
+        drop list_push(@vals, relay vec_push(vlo, vhi, lo, hi));
+        pass move(vals);
+    }
+    if (shape == 13i64) {
+        int64:lane = 0i64;
+        while (lane < 16i64) decreases 16i64 - lane {
+            uint8:lane_pick = relay byte_at(m.bytes, <-at);
+            (<-at) = (<-at) + 1i64;
+            if (lane_pick > 31u8) { fail BadWasm; }
+            relay vsetb(@clo, @chi, lane, lane_pick => int64);
+            lane = lane + 1i64;
+        }
+        if (vals.count < 2i64) { fail BadWasm; }
+        relay vec_at(@vals, vlo, vhi, @blo, @bhi);
+        List<int64>:drop1 = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(drop1);
+        relay vec_at(@vals, vlo, vhi, @alo, @ahi);
+        List<int64>:drop2 = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(drop2);
+        int64:outb = 0i64;
+        lane = 0i64;
+        while (lane < 16i64) decreases 16i64 - lane {
+            int64:idx = relay vbyte(clo[0i64], chi[0i64], lane);
+            int64:lane_picked = 0i64;
+            if (idx >= 16i64) { lane_picked = relay vbyte(blo[0i64], bhi[0i64], idx - 16i64); }
+            else { lane_picked = relay vbyte(alo[0i64], ahi[0i64], idx); }
+            relay vsetb(@olo, @ohi, lane, lane_picked);
+            lane = lane + 1i64;
+        }
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        pass move(vals);
+    }
+    if (shape >= 14i64 && shape <= 17i64) {
+        if (m.has_mem == 0i64) { fail BadWasm; }
+        int64:align = relay read_u32(m.bytes, at);
+        int64:offset = relay read_u32(m.bytes, at);
+        int64:lane = 0i64;
+        if (shape == 16i64 || shape == 17i64) {
+            uint8:lb = relay byte_at(m.bytes, <-at);
+            (<-at) = (<-at) + 1i64;
+            lane = lb => int64;
+            if (lane >= relay simd_lanes(sub)) { fail BadWasm; }
+        }
+        if (align > relay simd_align(sub)) { fail BadWasm; }
+        int64:width = relay simd_width(sub);
+        int64:value_idx = 0i64;
+        int64:vlo_bits = 0i64;
+        int64:vhi_bits = 0i64;
+        if (shape == 15i64 || shape == 16i64 || shape == 17i64) {
+            if (vals.count < 1i64) { fail BadWasm; }
+            value_idx = vals[vals.count - 1i64];
+            List<int64>:dropped = relay drop_to(@vals, vals.count - 1i64);
+            vals = move(dropped);
+            if (value_idx < 0i64 || value_idx >= vlo.count) { fail BadWasm; }
+            vlo_bits = (<-vlo)[value_idx];
+            vhi_bits = (<-vhi)[value_idx];
+        }
+        if (vals.count < 1i64) { fail BadWasm; }
+        int64:addr = vals[vals.count - 1i64];
+        List<int64>:dropped_addr = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(dropped_addr);
+        int64:ea = addr + offset;
+        if (ea < 0i64 || ea + width > raw mem_len(linked, inst, mem, mems, mem_owner)) { fail Trap; }
+        if (shape == 15i64) {
+            int64:k = 0i64;
+            while (k < 16i64) decreases 16i64 - k {
+                relay mem_put(linked, inst, mem, mems, mem_owner, ea + k, (relay vbyte(vlo_bits, vhi_bits, k)) =>! uint8);
+                k = k + 1i64;
+            }
+            pass move(vals);
+        }
+        if (shape == 17i64) {
+            int64:k = 0i64;
+            while (k < width) decreases width - k {
+                relay mem_put(linked, inst, mem, mems, mem_owner, ea + k, (relay vbyte(vlo_bits, vhi_bits, (lane * width) + k)) =>! uint8);
+                k = k + 1i64;
+            }
+            pass move(vals);
+        }
+        int64:lo = 0i64;
+        int64:hi = 0i64;
+        if (shape == 16i64) {
+            lo = vlo_bits;
+            hi = vhi_bits;
+        }
+        if (sub == 0i64 || (sub >= 7i64 && sub <= 10i64) || sub == 92i64 || sub == 93i64) {
+            int64:k = 0i64;
+            while (k < width) decreases width - k {
+                relay vsetb(@olo, @ohi, k, (relay mem_byte(linked, inst, mem, mems, mem_owner, ea + k)) => int64);
+                k = k + 1i64;
+            }
+            if (sub >= 7i64 && sub <= 10i64) {
+                int64:lanei = 1i64;
+                int64:n = 16i64 / width;
+                while (lanei < n) decreases n - lanei {
+                    int64:b = 0i64;
+                    while (b < width) decreases width - b {
+                        relay vsetb(@olo, @ohi, (lanei * width) + b, relay vbyte(olo[0i64], ohi[0i64], b));
+                        b = b + 1i64;
+                    }
+                    lanei = lanei + 1i64;
+                }
+            }
+            drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+            pass move(vals);
+        }
+        if (shape == 16i64) {
+            int64:k = 0i64;
+            while (k < width) decreases width - k {
+                relay vsetb(@olo, @ohi, (lane * width) + k, (relay mem_byte(linked, inst, mem, mems, mem_owner, ea + k)) => int64);
+                k = k + 1i64;
+            }
+            olo[0i64] = lo;
+            ohi[0i64] = hi;
+            int64:k2 = 0i64;
+            while (k2 < width) decreases width - k2 {
+                relay vsetb(@olo, @ohi, (lane * width) + k2, (relay mem_byte(linked, inst, mem, mems, mem_owner, ea + k2)) => int64);
+                k2 = k2 + 1i64;
+            }
+            drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+            pass move(vals);
+        }
+        int64:srcw = 1i64;
+        int64:dstw = 2i64;
+        int64:signed = 1i64;
+        if (sub == 2i64) { signed = 0i64; }
+        if (sub == 3i64 || sub == 4i64) { srcw = 2i64; dstw = 4i64; }
+        if (sub == 4i64) { signed = 0i64; }
+        if (sub == 5i64 || sub == 6i64) { srcw = 4i64; dstw = 8i64; }
+        if (sub == 6i64) { signed = 0i64; }
+        int64:lanei = 0i64;
+        int64:n = 16i64 / dstw;
+        while (lanei < n) decreases n - lanei {
+            int64:rawv = 0i64;
+            int64:b = 0i64;
+            while (b < srcw) decreases srcw - b {
+                rawv = rawv | (((relay mem_byte(linked, inst, mem, mems, mem_owner, ea + (lanei * srcw) + b)) => int64) << (b * 8i64));
+                b = b + 1i64;
+            }
+            if (signed != 0i64) {
+                int64:sign = 1i64 << ((srcw * 8i64) - 1i64);
+                if ((rawv & sign) != 0i64) { rawv = rawv - (1i64 << (srcw * 8i64)); }
+            }
+            relay vput(@olo, @ohi, dstw, lanei, rawv);
+            lanei = lanei + 1i64;
+        }
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        pass move(vals);
+    }
+    int64:scalar = 0i64;
+    if (shape == 12i64 || shape == 20i64) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        scalar = vals[vals.count - 1i64];
+        List<int64>:dropped_s = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(dropped_s);
+    }
+    if (shape == 12i64) {
+        uint8:lb = relay byte_at(m.bytes, <-at);
+        (<-at) = (<-at) + 1i64;
+        if ((lb => int64) >= relay simd_lanes(sub)) { fail BadWasm; }
+        if (vals.count < 1i64) { fail BadWasm; }
+        relay vec_at(@vals, vlo, vhi, @alo, @ahi);
+        List<int64>:dropped_v = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(dropped_v);
+        relay simd_eval(sub, alo[0i64], ahi[0i64], scalar, 0i64, 0i64, 0i64, lb => int64, @olo, @ohi);
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        pass move(vals);
+    }
+    if (shape == 8i64 || shape == 9i64 || shape == 10i64 || shape == 11i64) {
+        uint8:lb = relay byte_at(m.bytes, <-at);
+        (<-at) = (<-at) + 1i64;
+        if ((lb => int64) >= relay simd_lanes(sub)) { fail BadWasm; }
+        if (vals.count < 1i64) { fail BadWasm; }
+        relay vec_at(@vals, vlo, vhi, @alo, @ahi);
+        List<int64>:dropped_v = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(dropped_v);
+        int64:width = 1i64;
+        if (sub == 24i64 || sub == 25i64) { width = 2i64; }
+        if (sub == 27i64 || sub == 31i64) { width = 4i64; }
+        if (sub == 29i64 || sub == 33i64) { width = 8i64; }
+        int64:lanev = relay vlane(alo[0i64], ahi[0i64], width, lb => int64);
+        if (sub == 21i64 || sub == 24i64) {
+            int64:sign = 1i64 << ((width * 8i64) - 1i64);
+            int64:mask = (1i64 << (width * 8i64)) - 1i64;
+            lanev = lanev & mask;
+            if ((lanev & sign) != 0i64) { lanev = lanev - (1i64 << (width * 8i64)); }
+        }
+        if (sub == 22i64 || sub == 25i64) {
+            lanev = lanev & ((1i64 << (width * 8i64)) - 1i64);
+        }
+        if (sub == 21i64 || sub == 22i64 || sub == 24i64 || sub == 25i64 || sub == 27i64) {
+            lanev = raw i32_bits(lanev);
+        }
+        drop list_push(@vals, lanev);
+        pass move(vals);
+    }
+    if (shape == 2i64) {
+        if (vals.count < 3i64) { fail BadWasm; }
+        relay vec_at(@vals, vlo, vhi, @clo, @chi);
+        List<int64>:d1 = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(d1);
+        relay vec_at(@vals, vlo, vhi, @blo, @bhi);
+        List<int64>:d2 = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(d2);
+        relay vec_at(@vals, vlo, vhi, @alo, @ahi);
+        List<int64>:d3 = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(d3);
+        relay simd_eval(sub, alo[0i64], ahi[0i64], blo[0i64], bhi[0i64], clo[0i64], chi[0i64], 0i64, @olo, @ohi);
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        pass move(vals);
+    }
+    if (shape == 1i64 || shape == 19i64) {
+        if (vals.count < 2i64) { fail BadWasm; }
+        relay vec_at(@vals, vlo, vhi, @blo, @bhi);
+        List<int64>:d1 = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(d1);
+        relay vec_at(@vals, vlo, vhi, @alo, @ahi);
+        List<int64>:d2 = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(d2);
+        relay simd_eval(sub, alo[0i64], ahi[0i64], blo[0i64], bhi[0i64], 0i64, 0i64, 0i64, @olo, @ohi);
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        pass move(vals);
+    }
+    if (shape == 20i64) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        relay vec_at(@vals, vlo, vhi, @alo, @ahi);
+        List<int64>:d1 = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(d1);
+        relay simd_eval(sub, alo[0i64], ahi[0i64], 0i64, 0i64, 0i64, 0i64, scalar, @olo, @ohi);
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        pass move(vals);
+    }
+    if (shape >= 4i64 && shape <= 7i64) {
+        if (vals.count < 1i64) { fail BadWasm; }
+        scalar = vals[vals.count - 1i64];
+        List<int64>:d1 = relay drop_to(@vals, vals.count - 1i64);
+        vals = move(d1);
+        relay simd_eval(sub, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, scalar, @olo, @ohi);
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        pass move(vals);
+    }
+    if (vals.count < 1i64) { fail BadWasm; }
+    relay vec_at(@vals, vlo, vhi, @alo, @ahi);
+    List<int64>:d1 = relay drop_to(@vals, vals.count - 1i64);
+    vals = move(d1);
+    if (shape == 3i64) {
+        drop list_push(@vals, relay simd_reduce(sub, alo[0i64], ahi[0i64]));
+        pass move(vals);
+    }
+    relay simd_eval(sub, alo[0i64], ahi[0i64], 0i64, 0i64, 0i64, 0i64, 0i64, @olo, @ohi);
+    drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+    pass move(vals);
+};
+
+func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, int64:linked, int64:slot, List<Module>->:mods, List<List<uint8>>->:mems, List<List<int64>>->:gbank, List<List<int64>>->:tbanks, List<int64>->:link_slot, List<int64>->:link_fn, List<int64>->:link_base, List<int64>->:gown, List<int64>->:gidx, List<int64>->:gbase, List<int64>->:mem_owner, List<int64>->:tab_owner, List<int64>->:mem_cap, List<int64>->:drops, List<List<int64>>->:drop_banks, List<int64>->:produced, List<int64>->:produced_ty, List<int64>->:vlo, List<int64>->:vhi) {
     if (depth > 256i64) { fail Exhaust; }
     int64:inst = slot;
     int64:ty = m.funcs[fi];
@@ -1317,7 +1645,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
         int64:dfn = (<-link_fn)[(<-link_base)[slot] + fi];
         if (dst < 0i64) { pass 0i64; }
         Module->:em = @((<-mods)[dst]);
-        pass relay run_func(em, dfn, args, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, produced, produced_ty);
+        pass relay run_func(em, dfn, args, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, produced, produced_ty, vlo, vhi);
     }
     List<int64>:locals = raw list_init::<int64>(8i64);
     int64:i = 0i64;
@@ -1329,6 +1657,11 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
     while (locals.count < m.local_n[defined]) decreases m.local_n[defined] - locals.count {
         int64:init = 0i64;
         if (relay is_ref(m.local_ty[m.local_at[defined] + locals.count]) != 0i64) { init = 0i64 - 1i64; }
+        if (m.local_ty[m.local_at[defined] + locals.count] == 123i64) {
+            drop list_push(vlo, 0i64);
+            drop list_push(vhi, 0i64);
+            init = vlo.count - 1i64;
+        }
         drop list_push(@locals, init);
     }
     List<int64>:vals = raw list_init::<int64>(8i64);
@@ -1783,7 +2116,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             vals = move(next_vals);
             List<int64>:gotv = raw list_init::<int64>(cs.rets + 1i64);
             List<int64>:gott = raw list_init::<int64>(cs.rets + 1i64);
-            discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott));
+            discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi));
             int64:ri = 0i64;
             while (ri < gotv.count) decreases gotv.count - ri {
                 drop list_push(@vals, gotv[ri]);
@@ -2391,7 +2724,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 vals = move(next_vals2);
                 List<int64>:gotv2 = raw list_init::<int64>(want_ty.rets + 1i64);
                 List<int64>:gott2 = raw list_init::<int64>(want_ty.rets + 1i64);
-                discard(relay run_func(em, callee, @argv2, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv2, @gott2));
+                discard(relay run_func(em, callee, @argv2, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv2, @gott2, vlo, vhi));
                 int64:ri = 0i64;
                 while (ri < gotv2.count) decreases gotv2.count - ri {
                     drop list_push(@vals, gotv2[ri]);
@@ -2450,14 +2783,20 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             vals = move(next_vals);
             List<int64>:gotv = raw list_init::<int64>(want.rets + 1i64);
             List<int64>:gott = raw list_init::<int64>(want.rets + 1i64);
-            if (owner == 0i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott)); }
-            if (owner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott)); }
-            if (owner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott)); }
+            if (owner == 0i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi)); }
+            if (owner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi)); }
+            if (owner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, @gotv, @gott, vlo, vhi)); }
             int64:ri = 0i64;
             while (ri < gotv.count) decreases gotv.count - ri {
                 drop list_push(@vals, gotv[ri]);
                 ri = ri + 1i64;
             }
+            continue;
+        }
+        if (op == 253u8) {
+            if (m.post == 0i64) { fail BadWasm; }
+            List<int64>:simd_vals = relay simd_step(m, @at, move(vals), vlo, vhi, linked, inst, mem, mems, mem_owner);
+            vals = move(simd_vals);
             continue;
         }
         if (vals.count < 2i64) { fail BadWasm; }
@@ -2608,6 +2947,139 @@ func:pop_poly = List<int64>(List<int64>->:kinds, int64:height, int64:want, int64
     pass relay drop_to(kinds, kinds.count);
 };
 
+
+func:simd_check = List<int64>(Module->:m, int64->:at, move List<int64>:kinds, int64:height, int64:dead) {
+    int64:sub = relay read_u32(m.bytes, at);
+    if (relay simd_known(sub) == 0i64) { fail BadWasm; }
+    int64:shape = relay simd_shape(sub);
+    if (shape == 18i64) {
+        int64:k = 0i64;
+        while (k < 16i64) decreases 16i64 - k {
+            discard(relay byte_at(m.bytes, <-at));
+            (<-at) = (<-at) + 1i64;
+            k = k + 1i64;
+        }
+        drop list_push(@kinds, 123i64);
+        pass move(kinds);
+    }
+    if (shape == 13i64) {
+        int64:k = 0i64;
+        while (k < 16i64) decreases 16i64 - k {
+            uint8:lane_pick = relay byte_at(m.bytes, <-at);
+            (<-at) = (<-at) + 1i64;
+            if (lane_pick > 31u8) { fail BadWasm; }
+            k = k + 1i64;
+        }
+        List<int64>:b = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(b);
+        List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(a);
+        drop list_push(@kinds, 123i64);
+        pass move(kinds);
+    }
+    if (shape >= 14i64 && shape <= 17i64) {
+        if (m.has_mem == 0i64) { fail BadWasm; }
+        int64:align = relay read_u32(m.bytes, at);
+        discard(relay read_u32(m.bytes, at));
+        if (shape == 16i64 || shape == 17i64) {
+            uint8:lb = relay byte_at(m.bytes, <-at);
+            (<-at) = (<-at) + 1i64;
+            if ((lb => int64) >= relay simd_lanes(sub)) { fail BadWasm; }
+        }
+        if (align > relay simd_align(sub)) { fail BadWasm; }
+        if (shape == 15i64 || shape == 16i64 || shape == 17i64) {
+            List<int64>:v = relay pop_poly(@kinds, height, 123i64, dead);
+            kinds = move(v);
+        }
+        List<int64>:addr = relay pop_poly(@kinds, height, 127i64, dead);
+        kinds = move(addr);
+        if (shape != 15i64 && shape != 17i64) { drop list_push(@kinds, 123i64); }
+        pass move(kinds);
+    }
+    if (shape == 8i64 || shape == 9i64 || shape == 10i64 || shape == 11i64 || shape == 12i64) {
+        uint8:lb = relay byte_at(m.bytes, <-at);
+        (<-at) = (<-at) + 1i64;
+        if ((lb => int64) >= relay simd_lanes(sub)) { fail BadWasm; }
+    }
+    if (shape == 12i64) {
+        int64:scalar = relay simd_scalar(sub);
+        List<int64>:s = relay pop_poly(@kinds, height, scalar, dead);
+        kinds = move(s);
+        List<int64>:v = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(v);
+        drop list_push(@kinds, 123i64);
+        pass move(kinds);
+    }
+    if (shape == 8i64 || shape == 9i64 || shape == 10i64 || shape == 11i64) {
+        List<int64>:v = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(v);
+        int64:outk = 127i64;
+        if (shape == 10i64) { outk = 126i64; }
+        if (shape == 9i64) { outk = 125i64; }
+        if (shape == 11i64) { outk = 124i64; }
+        drop list_push(@kinds, outk);
+        pass move(kinds);
+    }
+    if (shape == 2i64) {
+        List<int64>:c = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(c);
+        List<int64>:b = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(b);
+        List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(a);
+        drop list_push(@kinds, 123i64);
+        pass move(kinds);
+    }
+    if (shape == 1i64 || shape == 19i64) {
+        List<int64>:b = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(b);
+        List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(a);
+        drop list_push(@kinds, 123i64);
+        pass move(kinds);
+    }
+    if (shape == 20i64) {
+        List<int64>:s = relay pop_poly(@kinds, height, 127i64, dead);
+        kinds = move(s);
+        List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+        kinds = move(a);
+        drop list_push(@kinds, 123i64);
+        pass move(kinds);
+    }
+    if (shape >= 4i64 && shape <= 7i64) {
+        int64:want = 127i64;
+        if (shape == 5i64) { want = 126i64; }
+        if (shape == 6i64) { want = 125i64; }
+        if (shape == 7i64) { want = 124i64; }
+        List<int64>:s = relay pop_poly(@kinds, height, want, dead);
+        kinds = move(s);
+        drop list_push(@kinds, 123i64);
+        pass move(kinds);
+    }
+    List<int64>:a = relay pop_poly(@kinds, height, 123i64, dead);
+    kinds = move(a);
+    if (shape == 3i64) { drop list_push(@kinds, 127i64); }
+    else { drop list_push(@kinds, 123i64); }
+    pass move(kinds);
+};
+
+func:parse_v128 = int64(string:text, int64->:at, List<int64>->:vlo, List<int64>->:vhi) {
+    int64:lo = 0i64;
+    int64:hi = 0i64;
+    int64:k = 0i64;
+    while (k < 16i64) decreases 16i64 - k {
+        while ((<-at) < text.len && text.ptr[<-at] == 32u8) decreases text.len - (<-at) { (<-at) = (<-at) + 1i64; }
+        int64:byte = relay parse_u64(text, at);
+        if (byte < 0i64 || byte > 255i64) { fail BadWasm; }
+        if (k < 8i64) { lo = lo | (byte << (k * 8i64)); }
+        else { hi = hi | (byte << ((k - 8i64) * 8i64)); }
+        k = k + 1i64;
+    }
+    drop list_push(vlo, lo);
+    drop list_push(vhi, hi);
+    pass vlo.count - 1i64;
+};
+
 func:check_poly = NIL(Module->:m, int64:fi) {
     if (fi < m.import_n) { pass NIL; }
     int64:defined = fi - m.import_n;
@@ -2636,6 +3108,12 @@ func:check_poly = NIL(Module->:m, int64:fi) {
         int64:top = ckind.count - 1i64;
         int64:dead = cdead[top];
         int64:height = cheight[top];
+        if (op == 253u8) {
+            if (m.post == 0i64) { fail BadWasm; }
+            List<int64>:simd_kinds = relay simd_check(m, @at, move(kinds), height, dead);
+            kinds = move(simd_kinds);
+            continue;
+        }
         if (op >= 192u8 && op <= 196u8) {
             int64:want = 127i64;
             int64:yieldk = 127i64;
@@ -2985,11 +3463,11 @@ func:check_poly = NIL(Module->:m, int64:fi) {
                                                         if (dead == 0i64) { fail BadWasm; }
                                                     }
                                                     if (left_ty >= 0i64 && right_ty >= 0i64 && left_ty != right_ty) { fail BadWasm; }
-                                                    int64:picked = left_ty;
-                                                    if (picked < 0i64) { picked = right_ty; }
-                                                    if (picked >= 0i64 && relay is_ref(picked) != 0i64) { fail BadWasm; }
-                                                    if (picked < 0i64) { picked = 127i64; }
-                                                    drop list_push(@kinds, picked);
+                                                    int64:lane_picked = left_ty;
+                                                    if (lane_picked < 0i64) { lane_picked = right_ty; }
+                                                    if (lane_picked >= 0i64 && relay is_ref(lane_picked) != 0i64) { fail BadWasm; }
+                                                    if (lane_picked < 0i64) { lane_picked = 127i64; }
+                                                    drop list_push(@kinds, lane_picked);
                                                 } else {
                                                     if (op == 32u8 || op == 33u8 || op == 34u8) {
                                                         int64:idx = relay read_u32(m.bytes, @at);
@@ -3261,7 +3739,7 @@ func:check_poly = NIL(Module->:m, int64:fi) {
     fail BadWasm;
 };
 
-func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops) {
+func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi) {
     if (m.link_bad != 0i64) { fail BadWasm; }
     int64:i = 0i64;
     while (i < m.funcs.count) decreases m.funcs.count - i {
@@ -3300,7 +3778,13 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
     }
     int64:g = 0i64;
     while (g < m.global_val.count) decreases m.global_val.count - g {
-        drop list_push(gvals, m.global_val[g]);
+        int64:gv = m.global_val[g];
+        if (m.global_ty[g] == 123i64) {
+            drop list_push(vlo, m.global_lo[g]);
+            drop list_push(vhi, m.global_hi[g]);
+            gv = vlo.count - 1i64;
+        }
+        drop list_push(gvals, gv);
         g = g + 1i64;
     }
     if (m.has_table != 0i64) {
@@ -3343,7 +3827,7 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
         List<int64>:sink_vals = raw list_init::<int64>(1i64);
         List<int64>:sink_tys = raw list_init::<int64>(1i64);
-        discard(relay run_func(m, m.start_fn, @none, 0i64, mem, gvals, tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0, @sink_vals, @sink_tys));
+        discard(relay run_func(m, m.start_fn, @none, 0i64, mem, gvals, tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0, @sink_vals, @sink_tys, vlo, vhi));
     }
     pass NIL;
 };
@@ -3359,7 +3843,9 @@ pub func:run_export = int64(Module->:m, string:name) {
     List<int64>:gvals = raw list_init::<int64>(4i64);
     List<int64>:tab = raw list_init::<int64>(4i64);
     List<int64>:drops = raw list_init::<int64>(2i64);
-    relay instantiate(m, @mem, @gvals, @tab, @drops);
+    List<int64>:vlo = raw list_init::<int64>(4i64);
+    List<int64>:vhi = raw list_init::<int64>(4i64);
+    relay instantiate(m, @mem, @gvals, @tab, @drops, @vlo, @vhi);
     List<Module>:mods0 = raw list_init::<Module>(1i64);
     List<List<uint8>>:mems0 = raw list_init::<List<uint8>>(1i64);
     List<List<int64>>:gbank0 = raw list_init::<List<int64>>(1i64);
@@ -3368,7 +3854,7 @@ pub func:run_export = int64(Module->:m, string:name) {
     List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
     List<int64>:sink_vals = raw list_init::<int64>(1i64);
     List<int64>:sink_tys = raw list_init::<int64>(1i64);
-    pass relay run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0, @sink_vals, @sink_tys);
+    pass relay run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0, @sink_vals, @sink_tys, @vlo, @vhi);
 };
 
 pub struct:CallOut = {
@@ -3420,7 +3906,9 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
     List<int64>:gvals = raw list_init::<int64>(4i64);
     List<int64>:tab = raw list_init::<int64>(4i64);
     List<int64>:drops = raw list_init::<int64>(2i64);
-    relay instantiate(m, @mem, @gvals, @tab, @drops);
+    List<int64>:vlo = raw list_init::<int64>(4i64);
+    List<int64>:vhi = raw list_init::<int64>(4i64);
+    relay instantiate(m, @mem, @gvals, @tab, @drops, @vlo, @vhi);
     List<CallOut>:out = raw list_init::<CallOut>(8i64);
     int64:at = 0i64;
     while (at < script.len) decreases script.len - at {
@@ -3487,7 +3975,7 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
                 List<int64>:gt = raw list_init::<int64>(2i64);
                 drop list_push(@gv, gvals[slot]);
                 drop list_push(@gt, gty);
-                string:built = relay show_line(@gv, @gt);
+                string:built = relay show_line(@gv, @gt, @vlo, @vhi);
                 shown = move(built);
             }
             drop list_push(@out, CallOut{ status: 0i64, value: gvals[slot], kind: gty, text: move(shown) });
@@ -3503,7 +3991,9 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
             if (at >= script.len || script.ptr[at] == 10u8) { fail BadWasm; }
             while (at < script.len && script.ptr[at] != 32u8 && script.ptr[at] != 10u8) decreases script.len - at { at = at + 1i64; }
             while (at < script.len && script.ptr[at] == 32u8) decreases script.len - at { at = at + 1i64; }
-                int64:bits = relay parse_arg(script, @at);
+                int64:bits = 0i64;
+                if (m.param_ty[m.type_at[ty] + gotn] == 123i64) { bits = relay parse_v128(script, @at, @vlo, @vhi); }
+                else { bits = relay parse_arg(script, @at); }
                 drop list_push(@args, bits);
                 gotn = gotn + 1i64;
             }
@@ -3515,7 +4005,7 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
         List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
         List<int64>:sink_vals = raw list_init::<int64>(2i64);
         List<int64>:sink_tys = raw list_init::<int64>(2i64);
-        Result<int64>:ran = run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0, @sink_vals, @sink_tys);
+        Result<int64>:ran = run_func(m, fi, @args, 0i64, @mem, @gvals, @tab, m, m, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @drops, @banks0, @sink_vals, @sink_tys, @vlo, @vhi);
         if (ran.is_error) {
             if (ran.err == Trap) { drop list_push(@out, CallOut{ status: 1i64, value: 0i64, kind: 0i64, text: string_concat("", "") }); }
             else {
@@ -3526,8 +4016,8 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
             if (sig.rets == 0i64) { drop list_push(@out, CallOut{ status: 3i64, value: 0i64, kind: 0i64, text: string_concat("", "") }); }
             else {
                 string:shown = string_concat("", "");
-                if (sig.rets != 1i64 || sig.ret == 112i64 || sig.ret == 111i64) {
-                    string:built = relay show_line(@sink_vals, @sink_tys);
+                if (sig.rets != 1i64 || sig.ret == 112i64 || sig.ret == 111i64 || sig.ret == 123i64) {
+                    string:built = relay show_line(@sink_vals, @sink_tys, @vlo, @vhi);
                     shown = move(built);
                 }
                 drop list_push(@out, CallOut{ status: 0i64, value: ran.value, kind: sig.ret, text: move(shown) });
@@ -3537,8 +4027,8 @@ pub func:run_script = List<CallOut>(Module->:m, string:script) {
     pass move(out);
 };
 
-pub func:open_instance = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops) {
-    relay instantiate(m, mem, gvals, tab, drops);
+pub func:open_instance = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi) {
+    relay instantiate(m, mem, gvals, tab, drops, vlo, vhi);
     pass NIL;
 };
 
@@ -3569,7 +4059,7 @@ pub func:apply_guest = NIL(Module->:guest, int64:owner, List<int64>->:tab) {
     pass NIL;
 };
 
-pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, List<int64>->:drops) {
+pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi) {
     int64:fi = relay find_export(m, name);
     int64:ty = m.funcs[fi];
     FuncType:sig = m.types[ty];
@@ -3583,7 +4073,7 @@ pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<i
     List<List<int64>>:banks0 = raw list_init::<List<int64>>(1i64);
     List<int64>:sink_vals = raw list_init::<int64>(1i64);
     List<int64>:sink_tys = raw list_init::<int64>(1i64);
-    Result<int64>:ran = run_func(m, fi, @args, 0i64, mem, gvals, tab, guest1, guest2, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0, @sink_vals, @sink_tys);
+    Result<int64>:ran = run_func(m, fi, @args, 0i64, mem, gvals, tab, guest1, guest2, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, @banks0, @sink_vals, @sink_tys, vlo, vhi);
     if (ran.is_error) {
         if (ran.err == Trap) { pass CallOut{ status: 1i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
         if (ran.err == Exhaust) { pass CallOut{ status: 2i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
@@ -3710,7 +4200,7 @@ func:float_text = string(int64:bits, int64:width) {
     pass (string_concat(string_from_bytes(shown.ptr, shown.len), ""));
 };
 
-func:show_one = string(int64:ty, int64:val) {
+func:show_one = string(int64:ty, int64:val, List<int64>->:vlo, List<int64>->:vhi) {
     if (ty == 127i64) { pass (string_concat("i32 ", raw bits_text_local(val))); }
     if (ty == 126i64) { pass (string_concat("i64 ", raw bits_text_local(val))); }
     if (ty == 125i64) { pass relay float_text(val, 8i64); }
@@ -3723,10 +4213,24 @@ func:show_one = string(int64:ty, int64:val) {
         if (val < 0i64) { pass (string_concat("externref null", "")); }
         pass (string_concat("externref ", raw bits_text_local(val)));
     }
+    if (ty == 123i64) {
+        if (val < 0i64 || val >= vlo.count) { fail BadWasm; }
+        string:line = string_concat("v128", "");
+        int64:k = 0i64;
+        while (k < 16i64) decreases 16i64 - k {
+            string:spaced = string_concat(line, " ");
+            line = move(spaced);
+            string:byte = relay bits_text_local(relay vbyte((<-vlo)[val], (<-vhi)[val], k));
+            string:joined = string_concat(line, byte);
+            line = move(joined);
+            k = k + 1i64;
+        }
+        pass move(line);
+    }
     fail BadWasm;
 };
 
-func:show_line = string(List<int64>->:vals, List<int64>->:tys) {
+func:show_line = string(List<int64>->:vals, List<int64>->:tys, List<int64>->:vlo, List<int64>->:vhi) {
     string:line = string_concat("", "");
     int64:i = 0i64;
     while (i < vals.count) decreases vals.count - i {
@@ -3734,7 +4238,7 @@ func:show_line = string(List<int64>->:vals, List<int64>->:tys) {
             string:spaced = string_concat(line, " ");
             line = move(spaced);
         }
-        string:one = relay show_one((<-tys)[i], (<-vals)[i]);
+        string:one = relay show_one((<-tys)[i], (<-vals)[i], vlo, vhi);
         string:joined = string_concat(line, one);
         line = move(joined);
         i = i + 1i64;
@@ -3765,6 +4269,8 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
     List<int64>:mem_has = raw list_init::<int64>(4i64);
     List<List<int64>>:drop_banks = raw list_init::<List<int64>>(4i64);
     List<int64>:local_drops = raw list_init::<int64>(1i64);
+    List<int64>:vlo = raw list_init::<int64>(8i64);
+    List<int64>:vhi = raw list_init::<int64>(8i64);
     int64:at = 0i64;
     int64:last = 0i64 - 1i64;
     while (at < script.len) decreases script.len - at {
@@ -3989,6 +4495,11 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                     if (srcg < glob_imp) { gv = fresh_g[srcg]; }
                     else { gv = fresh_g[srcg]; }
                 }
+                if (module.global_ty[g] == 123i64 && module.global_from[g] == 0i64) {
+                    drop list_push(@vlo, module.global_lo[g]);
+                    drop list_push(@vhi, module.global_hi[g]);
+                    gv = vlo.count - 1i64;
+                }
                 drop list_push(@fresh_g, gv);
                 drop list_push(@gown, slot);
                 drop list_push(@gidx, g);
@@ -4133,7 +4644,7 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                 List<int64>:dummy_tab = raw list_init::<int64>(1i64);
                 List<int64>:sink_vals = raw list_init::<int64>(1i64);
                 List<int64>:sink_tys = raw list_init::<int64>(1i64);
-                Result<int64>:started = run_func(@(mods[slot]), mods[slot].start_fn, @none, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, @sink_vals, @sink_tys);
+                Result<int64>:started = run_func(@(mods[slot]), mods[slot].start_fn, @none, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, @sink_vals, @sink_tys, @vlo, @vhi);
                 if (started.is_error) { trapped = 1i64; }
             }
             if (keep == 0i64) {
@@ -4179,12 +4690,12 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                 if (kind == 126i64) { drop list_push(@out, string_concat("i64 ", raw bits_text_local(value))); }
                 if (kind == 125i64) { drop list_push(@out, relay float_text(value, 8i64)); }
                 if (kind == 124i64) { drop list_push(@out, relay float_text(value, 16i64)); }
-                if (kind == 112i64 || kind == 111i64) {
+                if (kind == 112i64 || kind == 111i64 || kind == 123i64) {
                     List<int64>:gv = raw list_init::<int64>(2i64);
                     List<int64>:gt = raw list_init::<int64>(2i64);
                     drop list_push(@gv, value);
                     drop list_push(@gt, kind);
-                    drop list_push(@out, relay show_line(@gv, @gt));
+                    drop list_push(@out, relay show_line(@gv, @gt, @vlo, @vhi));
                 }
                 continue;
             }
@@ -4198,7 +4709,9 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
                 if (at >= script.len || script.ptr[at] == 10u8) { fail BadWasm; }
                 while (at < script.len && script.ptr[at] != 32u8 && script.ptr[at] != 10u8) decreases script.len - at { at = at + 1i64; }
                 while (at < script.len && script.ptr[at] == 32u8) decreases script.len - at { at = at + 1i64; }
-                int64:bits = relay parse_arg(script, @at);
+                int64:bits = 0i64;
+                if (mods[slot].param_ty[mods[slot].type_at[ty] + gotn] == 123i64) { bits = relay parse_v128(script, @at, @vlo, @vhi); }
+                else { bits = relay parse_arg(script, @at); }
                 drop list_push(@args, bits);
                 gotn = gotn + 1i64;
             }
@@ -4207,7 +4720,7 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
             List<int64>:dummy_tab = raw list_init::<int64>(1i64);
             List<int64>:sink_vals = raw list_init::<int64>(2i64);
             List<int64>:sink_tys = raw list_init::<int64>(2i64);
-            Result<int64>:ran = run_func(@(mods[slot]), fi, @args, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, @sink_vals, @sink_tys);
+            Result<int64>:ran = run_func(@(mods[slot]), fi, @args, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, @sink_vals, @sink_tys, @vlo, @vhi);
             if (ran.is_error) {
                 if (ran.err == Trap) { drop list_push(@out, "trap"); }
                 else {
@@ -4217,8 +4730,8 @@ pub func:run_store = List<string>(string:script, int64:mvp) {
             } else {
                 if (sig.rets == 0i64) { drop list_push(@out, "void"); }
                 else {
-                    if (sig.rets != 1i64 || sig.ret == 112i64 || sig.ret == 111i64) {
-                        drop list_push(@out, relay show_line(@sink_vals, @sink_tys));
+                    if (sig.rets != 1i64 || sig.ret == 112i64 || sig.ret == 111i64 || sig.ret == 123i64) {
+                        drop list_push(@out, relay show_line(@sink_vals, @sink_tys, @vlo, @vhi));
                     } else {
                         if (sig.ret == 127i64) { drop list_push(@out, string_concat("i32 ", raw bits_text_local(ran.value))); }
                         if (sig.ret == 126i64) { drop list_push(@out, string_concat("i64 ", raw bits_text_local(ran.value))); }

@@ -296,3 +296,83 @@ past-1.0 --post commands skipped: 0
 slice --post commands passed: 1403
 slice --post commands failed: 0
 slice --post commands skipped: 0
+
+SIMD --post. Converted official SIMD core tests under /tmp/wasm-simd.
+simd_address pass pass 46 fail 0 skipped 0
+simd_align pass pass 54 fail 0 skipped 0
+simd_bit_shift pass pass 250 fail 0 skipped 0
+simd_bitwise pass pass 167 fail 0 skipped 0
+simd_boolean pass pass 275 fail 0 skipped 0
+simd_const pass pass 445 fail 0 skipped 0
+simd_conversions pass pass 280 fail 0 skipped 0
+simd_f32x4 pass pass 788 fail 0 skipped 0
+simd_f32x4_arith pass pass 1819 fail 0 skipped 0
+simd_f32x4_cmp pass pass 2605 fail 0 skipped 0
+simd_f32x4_pmin_pmax pass pass 3886 fail 0 skipped 0
+simd_f32x4_rounding pass pass 200 fail 0 skipped 0
+simd_f64x2 pass pass 801 fail 0 skipped 0
+simd_f64x2_arith pass pass 1822 fail 0 skipped 0
+simd_f64x2_cmp pass pass 2683 fail 0 skipped 0
+simd_f64x2_pmin_pmax pass pass 3886 fail 0 skipped 0
+simd_f64x2_rounding pass pass 200 fail 0 skipped 0
+simd_i16x8_arith pass pass 192 fail 0 skipped 0
+simd_i16x8_arith2 pass pass 170 fail 0 skipped 0
+simd_i16x8_cmp pass pass 463 fail 0 skipped 0
+simd_i16x8_extadd_pairwise_i8x16 pass pass 20 fail 0 skipped 0
+simd_i16x8_extmul_i8x16 pass pass 116 fail 0 skipped 0
+simd_i16x8_q15mulr_sat_s pass pass 29 fail 0 skipped 0
+simd_i16x8_sat_arith pass pass 220 fail 0 skipped 0
+simd_i32x4_arith pass pass 192 fail 0 skipped 0
+simd_i32x4_arith2 pass pass 147 fail 0 skipped 0
+simd_i32x4_cmp pass pass 473 fail 0 skipped 0
+simd_i32x4_dot_i16x8 pass pass 31 fail 0 skipped 0
+simd_i32x4_extadd_pairwise_i16x8 pass pass 20 fail 0 skipped 0
+simd_i32x4_extmul_i16x8 pass pass 116 fail 0 skipped 0
+simd_i32x4_trunc_sat_f32x4 pass pass 106 fail 0 skipped 0
+simd_i32x4_trunc_sat_f64x2 pass pass 106 fail 0 skipped 0
+simd_i64x2_arith pass pass 198 fail 0 skipped 0
+simd_i64x2_arith2 pass pass 23 fail 0 skipped 0
+simd_i64x2_cmp pass pass 112 fail 0 skipped 0
+simd_i64x2_extmul_i32x4 pass pass 116 fail 0 skipped 0
+simd_i8x16_arith pass pass 129 fail 0 skipped 0
+simd_i8x16_arith2 pass pass 209 fail 0 skipped 0
+simd_i8x16_cmp pass pass 443 fail 0 skipped 0
+simd_i8x16_sat_arith pass pass 212 fail 0 skipped 0
+simd_int_to_int_extend pass pass 252 fail 0 skipped 0
+simd_lane pass pass 463 fail 0 skipped 0
+simd_linking pass pass 0 fail 0 skipped 0
+simd_load pass pass 25 fail 0 skipped 0
+simd_load16_lane pass pass 35 fail 0 skipped 0
+simd_load32_lane pass pass 23 fail 0 skipped 0
+simd_load64_lane pass pass 15 fail 0 skipped 0
+simd_load8_lane pass pass 51 fail 0 skipped 0
+simd_load_extend pass pass 102 fail 0 skipped 0
+simd_load_splat pass pass 124 fail 0 skipped 0
+simd_load_zero pass pass 37 fail 0 skipped 0
+simd_select pass pass 6 fail 0 skipped 0
+simd_splat pass pass 181 fail 0 skipped 0
+simd_store pass pass 26 fail 0 skipped 0
+simd_store16_lane pass pass 35 fail 0 skipped 0
+simd_store32_lane pass pass 23 fail 0 skipped 0
+simd_store64_lane pass pass 15 fail 0 skipped 0
+simd_store8_lane pass pass 51 fail 0 skipped 0
+SIMD files: 58
+SIMD commands passed: 25514
+SIMD commands failed: 0
+SIMD commands skipped: 0
+simd_lane includes extract, replace, shuffle, and swizzle.
+simd_load and simd_store include v128 loads and stores.
+simd_linking converted commands: module, register, module. No assertions.
+Wasm 1.0 rerun --wasm1 files: 73
+Wasm 1.0 commands passed: 18480
+Wasm 1.0 commands failed: 0
+Wasm 1.0 commands skipped: 0
+local matches: 105
+local differences: 0
+valid text cases: 5
+valid text failures: 0
+past-1.0 --post commands passed: 6412
+past-1.0 --post commands failed: 0
+slice --post commands passed: 1403
+slice --post commands failed: 0
+v128 module under --wasm1 exit 4. The same module runs with --post.

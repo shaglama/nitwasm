@@ -65,6 +65,9 @@ pub struct:Module = {
     List<int64>:global_val;
     List<int64>:global_from;
     List<int64>:global_src;
+    List<int64>:global_lo;
+    List<int64>:global_hi;
+    int64:post;
     List<int64>:data_off;
     List<uint8>:data_bytes;
     List<int64>:data_at;
@@ -223,8 +226,13 @@ pub func:read_i64 = int64(string:data, int64->:at) {
 };
 
 pub func:is_val = int64(int64:vt) never fails {
-    if (vt == 127i64 || vt == 126i64 || vt == 125i64 || vt == 124i64 || vt == 112i64 || vt == 111i64) { pass 1i64; }
+    if (vt == 127i64 || vt == 126i64 || vt == 125i64 || vt == 124i64 || vt == 112i64 || vt == 111i64 || vt == 123i64) { pass 1i64; }
     pass 0i64;
+};
+
+pub func:is_val_mode = int64(int64:vt, int64:mvp) never fails {
+    if (mvp != 0i64 && vt == 123i64) { pass 0i64; }
+    pass raw is_val(vt);
 };
 
 func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:types, List<int64>->:param_ty, List<int64>->:type_at, List<int64>->:ret_ty, List<int64>->:ret_at, int64:mvp) {
@@ -240,7 +248,7 @@ func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:type
         while (p < params) decreases params - p {
             uint8:vt = relay byte_at(data, <-at);
             (<-at) = (<-at) + 1i64;
-            if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
+            if (relay is_val_mode(vt => int64, mvp) == 0i64) { fail BadWasm; }
             drop list_push(param_ty, vt => int64);
             p = p + 1i64;
         }
@@ -253,7 +261,7 @@ func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:type
         while (r < rets) decreases rets - r {
             uint8:vt = relay byte_at(data, <-at);
             (<-at) = (<-at) + 1i64;
-            if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
+            if (relay is_val_mode(vt => int64, mvp) == 0i64) { fail BadWasm; }
             drop list_push(ret_ty, vt => int64);
             if (r == 0i64) { ret = vt => int64; }
             r = r + 1i64;
@@ -318,7 +326,7 @@ func:read_exports = NIL(string:data, int64->:at, int64:stop, List<string>->:name
     pass NIL;
 };
 
-func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at, List<int64>->:code_len, int64:func_count, List<FuncType>->:types, List<int64>->:funcs, List<int64>->:param_ty, List<int64>->:type_at, List<int64>->:local_ty, List<int64>->:local_at, List<int64>->:local_n, int64:import_n) {
+func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at, List<int64>->:code_len, int64:func_count, List<FuncType>->:types, List<int64>->:funcs, List<int64>->:param_ty, List<int64>->:type_at, List<int64>->:local_ty, List<int64>->:local_at, List<int64>->:local_n, int64:import_n, int64:mvp) {
     int64:count = relay read_u32(data, at);
     if (count != func_count) { fail BadWasm; }
     int64:i = 0i64;
@@ -344,7 +352,7 @@ func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at,
             total = total + many;
             uint8:vt = relay byte_at(data, <-at);
             (<-at) = (<-at) + 1i64;
-            if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
+            if (relay is_val_mode(vt => int64, mvp) == 0i64) { fail BadWasm; }
             int64:nloc = 0i64;
             while (nloc < many) decreases many - nloc {
                 drop list_push(local_ty, vt => int64);
@@ -411,6 +419,8 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
     List<int64>:global_ty = raw list_init::<int64>(4i64);
     List<int64>:global_mut = raw list_init::<int64>(4i64);
     List<int64>:global_val = raw list_init::<int64>(4i64);
+    List<int64>:global_lo = raw list_init::<int64>(4i64);
+    List<int64>:global_hi = raw list_init::<int64>(4i64);
     List<int64>:data_off = raw list_init::<int64>(2i64);
     List<uint8>:data_bytes = raw list_init::<uint8>(4i64);
     List<int64>:data_at = raw list_init::<int64>(2i64);
@@ -597,7 +607,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                         at = at + 1i64;
                                         uint8:mut = relay byte_at(data, at);
                                         at = at + 1i64;
-                                        if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
+                                        if (relay is_val_mode(vt => int64, mvp) == 0i64) { fail BadWasm; }
                                         if (mut > 1u8) { fail BadWasm; }
                                         int64:imm = 0i64;
                                         if (raw same_text(field, "global_i32") && vt == 127u8) { imm = 666i64; }
@@ -617,6 +627,8 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                         drop list_push(@global_ty, vt => int64);
                                         drop list_push(@global_mut, mut => int64);
                                         drop list_push(@global_val, imm);
+                                        drop list_push(@global_lo, 0i64);
+                                        drop list_push(@global_hi, 0i64);
                                         drop list_push(@global_from, 0i64);
                                         drop list_push(@global_src, 0i64);
                                     } else { fail BadWasm; }
@@ -698,16 +710,19 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                         uint8:mut = relay byte_at(data, at);
                         at = at + 1i64;
                         if (mut > 1u8) { fail BadWasm; }
-                        if (relay is_val(vt => int64) == 0i64) { fail BadWasm; }
+                        if (relay is_val_mode(vt => int64, mvp) == 0i64) { fail BadWasm; }
                         uint8:op = relay byte_at(data, at);
                         at = at + 1i64;
                         int64:imm = 0i64;
+                        int64:vlo_init = 0i64;
                         int64:from_get = 0i64;
                         int64:src_get = 0i64;
                         if (op == 35u8) {
                             int64:gi = relay read_u32(data, @at);
                             if (gi >= global_ty.count || global_mut[gi] != 0i64 || global_ty[gi] != (vt => int64)) { fail BadWasm; }
                             imm = global_val[gi];
+                            vlo_init = global_hi[gi];
+                            if (vt == 123u8) { imm = global_lo[gi]; }
                             from_get = 1i64;
                             src_get = gi;
                         } else {
@@ -744,7 +759,30 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                             if (vt == 112u8 && op == 210u8) {
                                                 imm = relay read_u32(data, @at);
                                                 if (imm >= funcs.count) { fail BadWasm; }
-                                            } else { fail BadWasm; }
+                                            } else {
+                                                if (vt == 123u8 && op == 253u8) {
+                                                    int64:sub = relay read_u32(data, @at);
+                                                    if (sub != 12i64) { fail BadWasm; }
+                                                    int64:lo = 0i64;
+                                                    int64:hi = 0i64;
+                                                    int64:k = 0i64;
+                                                    while (k < 8i64) decreases 8i64 - k {
+                                                        uint8:piece = relay byte_at(data, at);
+                                                        at = at + 1i64;
+                                                        lo = lo | ((piece => int64) << (k * 8i64));
+                                                        k = k + 1i64;
+                                                    }
+                                                    k = 0i64;
+                                                    while (k < 8i64) decreases 8i64 - k {
+                                                        uint8:piece = relay byte_at(data, at);
+                                                        at = at + 1i64;
+                                                        hi = hi | ((piece => int64) << (k * 8i64));
+                                                        k = k + 1i64;
+                                                    }
+                                                    imm = lo;
+                                                    vlo_init = hi;
+                                                } else { fail BadWasm; }
+                                            }
                                         }
                                     }
                                 }
@@ -757,6 +795,8 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                         drop list_push(@global_ty, vt => int64);
                         drop list_push(@global_mut, mut => int64);
                         drop list_push(@global_val, imm);
+                        drop list_push(@global_lo, imm);
+                        drop list_push(@global_hi, vlo_init);
                         drop list_push(@global_from, from_get);
                         drop list_push(@global_src, src_get);
                         g = g + 1i64;
@@ -869,7 +909,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                         } else {
                         if (id == 10u8) {
                             if (seen_code != 0i64) { fail BadWasm; }
-                            relay read_code(data, @at, stop, @code_at, @code_len, funcs.count - import_n, @types, @funcs, @param_ty, @type_at, @local_ty, @local_at, @local_n, import_n);
+                            relay read_code(data, @at, stop, @code_at, @code_len, funcs.count - import_n, @types, @funcs, @param_ty, @type_at, @local_ty, @local_at, @local_n, import_n, mvp);
                             seen_code = 1i64;
                         } else {
                             if (id == 12u8) {
@@ -997,6 +1037,9 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
         global_val: move(global_val),
         global_from: move(global_from),
         global_src: move(global_src),
+        global_lo: move(global_lo),
+        global_hi: move(global_hi),
+        post: 1i64 - mvp,
         data_off: move(data_off),
         data_bytes: move(data_bytes),
         data_at: move(data_at),

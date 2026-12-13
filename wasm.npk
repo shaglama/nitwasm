@@ -243,7 +243,9 @@ func:main = int32(cstring[]:argv) {
             List<int64>:sgvals = raw list_init::<int64>(4i64);
             List<int64>:stab = raw list_init::<int64>(4i64);
             List<int64>:sdrops = raw list_init::<int64>(2i64);
-            Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab, @sdrops);
+            List<int64>:svlo = raw list_init::<int64>(4i64);
+            List<int64>:svhi = raw list_init::<int64>(4i64);
+            Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab, @sdrops, @svlo, @svhi);
             if (opened.is_error) {
                 nio_line(@err, "bad wasm") ?| NIL;
                 nio_end(@err) ?| NIL;
@@ -291,7 +293,7 @@ func:main = int32(cstring[]:argv) {
                         exit 4i32;
                     }
                 } else {
-                    Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops);
+                    Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops, @svlo, @svhi);
                     if (called.is_error) {
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;

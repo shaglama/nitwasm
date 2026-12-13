@@ -1,5 +1,7 @@
 # WebAssembly issues
 
+SIMD (`v128`) is in and runs only with `--post`. The converted official SIMD files pass 25514 commands, fail 0, skip 0. The run includes a lane extract, a shuffle, and a v128 load and store. Wasm 1.0 mode still rejects a v128 module. The 73 Wasm 1.0 files, the 105 local cases, the five text samples, the past-1.0 files, and the multi-value and reference slice stay green. Exceptions and GC are not started. No compiler bug appeared.
+
 The 105 local cases in `output/runs.txt` still match `.tools/wasm_ref`.
 
 Multi-value results and `funcref`/`externref` instructions stay in. Wasm 1.0 mode is the default, and `run_core.py` turns it on with `--wasm1`. Under that mode the five earlier failures are rejected again: `func.wast` lines 493 and 497, `type.wast` lines 53 and 57, and `imports.wast` line 318. `--post` turns the mode off. With it, the converted slice still passes 1403 commands and the past-1.0 files still pass 6412. The 73 Wasm 1.0 files pass 18480 commands. No compiler bug appeared.
