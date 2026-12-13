@@ -28,14 +28,15 @@ OVERRIDES = {
     ('26-results_17.wasm', '--post', 'main'): 'load-ok',                  # 17 results: the cap is at decode
 }
 WASM1 = {  # rows also run under --wasm1: file -> expect (None = same as --post)
-    '31-d01-loop-typeidx-br.wasm': None,
+    '31-d01-loop-typeidx-br.wasm': 'refuse',                  # a type-index block type is multi-value: not 1.0 (Duet, D2)
     '35-d05a-select-unreachable.wasm': None,
+    '04-depth-core.wasm': None,                               # Duet's 1.0 depth case
     '34-d04-wasm1-accepts-post.wasm': 'refuse',               # ruling: --wasm1 is strict 1.0
     '13-text-t35.wat': 'refuse',
 }
 def v8(path):
-    out = subprocess.run([NODE, os.path.join(HERE, 'v8expect.js'), path], capture_output=True, text=True, check=True).stdout
-    return json.loads(out.strip().splitlines()[-1])
+    out = subprocess.run([NODE, os.path.join(HERE, 'v8expect.js'), path], capture_output=True, text=True, check=True, timeout=60).stdout  # a reproducer that doesn't end on V8 fails loudly, not forever
+    return json.loads(out.rstrip('\n').split('\n')[-1])  # '\n' only: splitlines also splits on U+2028, which JSON.stringify leaves in export names
 rows = []
 for name in sorted(os.listdir(R)):
     if not name.endswith(('.wat', '.wasm')) or name == 'expected.tsv':
@@ -51,10 +52,13 @@ for name in sorted(os.listdir(R)):
         # --no-check: wabt only parses; V8 judges validity (wabt's validator lags on subtyping).
         a = subprocess.run([WAT2WASM, '--enable-all', '--no-check', os.path.join(R, name), '-o', target], capture_output=True, text=True)
         if a.returncode != 0:
-            if not text:
-                print(f'SKIP {name}: wabt cannot assemble it ({a.stderr.strip().splitlines()[0][:90]})')
+            if not text and os.path.exists(target) and subprocess.run(['git', '-C', R, 'ls-files', '--error-unmatch', stem + '.wasm'], capture_output=True).returncode == 0:
+                pass                          # wabt can't write it (GC text); the committed binary (wasm-tools) stands
+            elif not text:
+                print(f'SKIP {name}: wabt cannot assemble it and no binary is committed ({a.stderr.strip().splitlines()[0][:90]})')
                 continue
-            rows.append((finding, fed, '--post', '*', 'refuse')); continue
+            else:
+                rows.append((finding, fed, '--post', '*', 'refuse')); continue
         if not text:
             fed = stem + '.wasm'
         o = v8(target)
@@ -75,6 +79,8 @@ out = []
 for f, fed, mode, ex, exp in rows:
     exp = OVERRIDES.get((fed, mode, ex), exp)
     out.append((f, fed, mode, ex, exp))
+    if fed.startswith('34-wasm1-') and fed not in WASM1:
+        WASM1[fed] = 'refuse'                                 # post-1.0 features: refused under --wasm1
     if fed in WASM1:
         out.append((f, fed, '--wasm1', ex, OVERRIDES.get((fed, '--wasm1', ex), WASM1[fed] or exp)))
 with open(os.path.join(R, 'expected.tsv'), 'w') as w:

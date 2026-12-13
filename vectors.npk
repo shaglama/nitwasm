@@ -185,8 +185,18 @@ func:s_nan64 = bool(int64:bits) never fails {
     pass (exp == 2047u64 && frac != 0u64);
 };
 
+// An arithmetic NaN result: the quiet bit set, the payload otherwise kept (spec 4.3.3, "nans").
+func:s_quiet32 = int64(int64:bits) never fails {
+    pass bits | 4194304i64;
+};
+
+func:s_quiet64 = int64(int64:bits) never fails {
+    uint64:word = (bits =>! uint64) | 2251799813685248u64;
+    pass word =>! int64;
+};
+
 func:s_ceil32 = int64(int64:bits) never fails {
-    if (raw s_nan32(bits)) { pass bits; }
+    if (raw s_nan32(bits)) { pass raw s_quiet32(bits); }
     flt32:x = raw s_f32_of(bits);
     if (x == 0.0f32) { pass bits; }
     if ((x / 2.0f32) == x) { pass bits; }
@@ -200,7 +210,7 @@ func:s_ceil32 = int64(int64:bits) never fails {
 };
 
 func:s_floor32 = int64(int64:bits) never fails {
-    if (raw s_nan32(bits)) { pass bits; }
+    if (raw s_nan32(bits)) { pass raw s_quiet32(bits); }
     flt32:x = raw s_f32_of(bits);
     if (x == 0.0f32) { pass bits; }
     if ((x / 2.0f32) == x) { pass bits; }
@@ -213,7 +223,7 @@ func:s_floor32 = int64(int64:bits) never fails {
 };
 
 func:s_nearest32 = int64(int64:bits) never fails {
-    if (raw s_nan32(bits)) { pass bits; }
+    if (raw s_nan32(bits)) { pass raw s_quiet32(bits); }
     flt32:x = raw s_f32_of(bits);
     if (x == 0.0f32) { pass bits; }
     if ((x / 2.0f32) == x) { pass bits; }
@@ -232,7 +242,7 @@ func:s_nearest32 = int64(int64:bits) never fails {
 };
 
 func:s_ceil64 = int64(int64:bits) never fails {
-    if (raw s_nan64(bits)) { pass bits; }
+    if (raw s_nan64(bits)) { pass raw s_quiet64(bits); }
     flt64:x = raw s_f64_of(bits);
     if (x == 0.0f64) { pass bits; }
     if ((x / 2.0f64) == x) { pass bits; }
@@ -246,7 +256,7 @@ func:s_ceil64 = int64(int64:bits) never fails {
 };
 
 func:s_floor64 = int64(int64:bits) never fails {
-    if (raw s_nan64(bits)) { pass bits; }
+    if (raw s_nan64(bits)) { pass raw s_quiet64(bits); }
     flt64:x = raw s_f64_of(bits);
     if (x == 0.0f64) { pass bits; }
     if ((x / 2.0f64) == x) { pass bits; }
@@ -259,7 +269,7 @@ func:s_floor64 = int64(int64:bits) never fails {
 };
 
 func:s_nearest64 = int64(int64:bits) never fails {
-    if (raw s_nan64(bits)) { pass bits; }
+    if (raw s_nan64(bits)) { pass raw s_quiet64(bits); }
     flt64:x = raw s_f64_of(bits);
     if (x == 0.0f64) { pass bits; }
     if ((x / 2.0f64) == x) { pass bits; }
@@ -1137,7 +1147,7 @@ pub func:simd_reduce = int64(int64:sub, int64:alo, int64:ahi) never fails {
 
 func:trunc32 = int64(int64:bits) never fails {
     flt32:a = raw s_f32_of(bits);
-    if (a != a) { pass bits; }
+    if (a != a) { pass raw s_quiet32(bits); }
     if (a >= 2147483648.0f32 || a <= (0.0f32 - 2147483648.0f32)) { pass bits; }
     if (a > (0.0f32 - 1.0f32) && a < 1.0f32) {
         if (a < 0.0f32 || (1.0f32 / a) < 0.0f32) { pass 2147483648i64; }
@@ -1149,7 +1159,7 @@ func:trunc32 = int64(int64:bits) never fails {
 
 func:trunc64 = int64(int64:bits) never fails {
     flt64:a = raw s_f64_of(bits);
-    if (a != a) { pass bits; }
+    if (a != a) { pass raw s_quiet64(bits); }
     if (a >= 9223372036854775808.0f64 || a <= (0.0f64 - 9223372036854775808.0f64)) { pass bits; }
     if (a > (0.0f64 - 1.0f64) && a < 1.0f64) {
         if (a < 0.0f64 || (1.0f64 / a) < 0.0f64) { pass (0i64 - 9223372036854775807i64 - 1i64); }

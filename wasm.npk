@@ -144,6 +144,39 @@ func:slice_text = string(string:data, int64:at, int64:count) {
     pass (string_concat(string_from_bytes(blob.ptr, blob.len), ""));
 };
 
+// A count for `--steps` or `--memory`: decimal digits only, positive, at
+// most 2^62; anything else is -1.
+func:flag_count = int64(string:text) {
+    if (text.len < 1i64 || text.len > 19i64) { pass 0i64 - 1i64; }
+    int64:value = 0i64;
+    int64:i = 0i64;
+    while (i < text.len) decreases text.len - i {
+        uint8:c = text.ptr[i];
+        if (c < 48u8 || c > 57u8) { pass 0i64 - 1i64; }
+        value = (value * 10i64) + ((c -% 48u8) => int64);
+        if (value > 4611686018427387904i64) { pass 0i64 - 1i64; }
+        i = i + 1i64;
+    }
+    if (value < 1i64) { pass 0i64 - 1i64; }
+    pass value;
+};
+
+// Exhaustion (exit 7) names the limit that was reached (findings 4, 38, 39).
+func:say_exhausted = int32(NioW->:out, NioW->:err, List<int64>->:lim) {
+    nio_line(out, "exhausted") ?| NIL;
+    int64:hit = raw limit_hit(lim);
+    if (hit == 1i64) {
+        nio_line(err, string_concat(string_concat("the step budget ran out (", decimal64(raw limit_value(lim, 1i64)) ?! E9), " steps); set it with --steps N")) ?| NIL;
+    }
+    if (hit == 2i64) { nio_line(err, "the call depth limit (200 calls) was reached") ?| NIL; }
+    if (hit == 3i64) {
+        nio_line(err, string_concat(string_concat("the memory budget ran out (", decimal64(raw limit_value(lim, 3i64)) ?! E9), " bytes); set it with --memory BYTES")) ?| NIL;
+    }
+    nio_end(out) ?| NIL;
+    nio_end(err) ?| NIL;
+    pass 7i32;
+};
+
 func:main = int32(cstring[]:argv) {
     NioW:out = raw nio_stdout();
     NioW:err = raw nio_stderr();
@@ -157,6 +190,30 @@ func:main = int32(cstring[]:argv) {
             mvp = 0i64;
         }
     }
+    // THE LIMIT FLAGS, after the mode (findings 2, 38, 39): `--steps N` is the
+    // step budget of each top-level call, `--memory BYTES` the store's budget
+    // for memories, tables and the GC heap together.
+    int64:steps = raw default_steps();
+    int64:budget = raw default_memory();
+    int64:scan = 0i64;
+    while (scan < 2i64) decreases 2i64 - scan {
+        scan = scan + 1i64;
+        if (argv.len > 2i64 + skip) {
+            string:opt = string_from_bytes(argv[1i64 + skip].ptr, argv[1i64 + skip].len);
+            if (raw opt.eq("--steps") || raw opt.eq("--memory")) {
+                string:num = string_from_bytes(argv[2i64 + skip].ptr, argv[2i64 + skip].len);
+                int64:given = flag_count(num) ?! E9;
+                if (given < 1i64) {
+                    nio_line(@err, "usage: --steps N and --memory BYTES take a positive whole number") ?| NIL;
+                    nio_end(@err) ?| NIL;
+                    exit 2i32;
+                }
+                if (raw opt.eq("--steps")) { steps = given; } else { budget = given; }
+                skip = skip + 2i64;
+            }
+        }
+    }
+    List<int64>:lim = raw new_limits(steps, budget);
 
     if (argv.len == 3i64 + skip) {
         string:flag = string_from_bytes(argv[1i64 + skip].ptr, argv[1i64 + skip].len);
@@ -170,8 +227,9 @@ func:main = int32(cstring[]:argv) {
                 exit 3i32;
             }
             string:script = move(script_got.value);
-            Result<List<string>>:ran_store = run_store(script, mvp);
+            Result<List<string>>:ran_store = run_store(script, mvp, @lim);
             if (ran_store.is_error) {
+                if (ran_store.err == Exhaust) { exit say_exhausted(@out, @err, @lim) ?! E9; }
                 if (ran_store.err == Trap) {
                     nio_line(@out, "trap") ?| NIL;
                     nio_end(@out) ?| NIL;
@@ -245,7 +303,7 @@ func:main = int32(cstring[]:argv) {
             List<int64>:sdrops = raw list_init::<int64>(2i64);
             List<int64>:svlo = raw list_init::<int64>(4i64);
             List<int64>:svhi = raw list_init::<int64>(4i64);
-            Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab, @sdrops, @svlo, @svhi);
+            Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab, @sdrops, @svlo, @svhi, @lim);
             if (opened.is_error) {
                 nio_line(@err, "bad wasm") ?| NIL;
                 nio_end(@err) ?| NIL;
@@ -293,7 +351,7 @@ func:main = int32(cstring[]:argv) {
                         exit 4i32;
                     }
                 } else {
-                    Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops, @svlo, @svhi);
+                    Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops, @svlo, @svhi, @lim);
                     if (called.is_error) {
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;
@@ -304,8 +362,11 @@ func:main = int32(cstring[]:argv) {
                     int64:value = called.value.value;
                     if (status == 1i64) { nio_line(@out, "trap") ?! E9; }
                     else {
-                        if (status == 0i64 && kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(value))) ?! E9; }
-                        else { nio_line(@out, "void") ?! E9; }
+                        if (status == 2i64) { nio_line(@out, "exhaust") ?! E9; }
+                        else {
+                            if (status == 0i64 && kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(value))) ?! E9; }
+                            else { nio_line(@out, "void") ?! E9; }
+                        }
                     }
                 }
             }
@@ -343,7 +404,7 @@ func:main = int32(cstring[]:argv) {
             exit 4i32;
         }
         Module:script_mod = move(decoded_script.value);
-        Result<List<CallOut>>:ran_script = run_script(@script_mod, script);
+        Result<List<CallOut>>:ran_script = run_script(@script_mod, script, @lim);
         if (ran_script.is_error) {
             if (ran_script.err == Trap) {
                 nio_line(@out, "trap") ?| NIL;
@@ -415,10 +476,14 @@ func:main = int32(cstring[]:argv) {
         exit 4i32;
     }
     Module:module = move(decoded.value);
-    Result<int64>:ran = run_export(@module, name);
+    Result<int64>:ran = run_export(@module, name, @lim);
     if (ran.is_error) {
+        if (ran.err == Exhaust) { exit say_exhausted(@out, @err, @lim) ?! E9; }
         if (ran.err == Trap) {
             nio_line(@out, "trap") ?| NIL;
+            if (raw limit_hit(@lim) == 3i64) {
+                nio_line(@err, string_concat(string_concat("the memory budget turned down an allocation or a grow (budget ", decimal64(raw limit_value(@lim, 3i64)) ?! E9), " bytes); set it with --memory BYTES")) ?| NIL;
+            }
             nio_end(@out) ?| NIL;
             nio_end(@err) ?| NIL;
             exit 6i32;
