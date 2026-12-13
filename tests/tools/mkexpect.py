@@ -36,7 +36,7 @@ WASM1 = {  # rows also run under --wasm1: file -> expect (None = same as --post)
 }
 def v8(path):
     out = subprocess.run([NODE, os.path.join(HERE, 'v8expect.js'), path], capture_output=True, text=True, check=True, timeout=60).stdout  # a reproducer that doesn't end on V8 fails loudly, not forever
-    return json.loads(out.strip().splitlines()[-1])
+    return json.loads(out.rstrip('\n').split('\n')[-1])  # '\n' only: splitlines also splits on U+2028, which JSON.stringify leaves in export names
 rows = []
 for name in sorted(os.listdir(R)):
     if not name.endswith(('.wat', '.wasm')) or name == 'expected.tsv':
