@@ -52,10 +52,13 @@ for name in sorted(os.listdir(R)):
         # --no-check: wabt only parses; V8 judges validity (wabt's validator lags on subtyping).
         a = subprocess.run([WAT2WASM, '--enable-all', '--no-check', os.path.join(R, name), '-o', target], capture_output=True, text=True)
         if a.returncode != 0:
-            if not text:
-                print(f'SKIP {name}: wabt cannot assemble it ({a.stderr.strip().splitlines()[0][:90]})')
+            if not text and os.path.exists(target) and subprocess.run(['git', '-C', R, 'ls-files', '--error-unmatch', stem + '.wasm'], capture_output=True).returncode == 0:
+                pass                          # wabt can't write it (GC text); the committed binary (wasm-tools) stands
+            elif not text:
+                print(f'SKIP {name}: wabt cannot assemble it and no binary is committed ({a.stderr.strip().splitlines()[0][:90]})')
                 continue
-            rows.append((finding, fed, '--post', '*', 'refuse')); continue
+            else:
+                rows.append((finding, fed, '--post', '*', 'refuse')); continue
         if not text:
             fed = stem + '.wasm'
         o = v8(target)

@@ -7,6 +7,7 @@ finding	file	mode	export	expect	heavy
 04	04-depth-core.wasm	--post	f	240	
 04	04-depth-core.wasm	--wasm1	f	240	
 04	04-depth-eh.wasm	--post	f	106	
+04	04-depth-gc.wasm	--post	f	210	
 04	04-depth-simd.wasm	--post	f	217	
 05	05-gs1.wasm	--post	go	7	
 05	05-gset.wasm	--post	go	1	
