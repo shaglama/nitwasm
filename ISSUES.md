@@ -1,5 +1,7 @@
 # WebAssembly issues
 
+Exceptions are in and run only with `--post`. Tags, `try`, `catch`, `throw`, and `rethrow` are implemented for the legacy proposal, including `catch_all` and `delegate`. An unhandled throw traps. Wasm 1.0 mode rejects the tag section, tag imports, and the exception opcodes. The converted legacy files pass 84 checked commands, fail 0, skip 0: `throw` 10, `rethrow` 15, `try_catch` 37, `try_delegate` 22. The text parser does not read exception syntax. The 73 Wasm 1.0 files, the 105 local cases, the five text samples, the past-1.0 files, the multi-value and reference slice, and the SIMD suite stay green. GC is not started. No compiler bug appeared.
+
 SIMD (`v128`) is in and runs only with `--post`. The converted official SIMD files pass 25514 commands, fail 0, skip 0. The run includes a lane extract, a shuffle, and a v128 load and store. Wasm 1.0 mode still rejects a v128 module. The 73 Wasm 1.0 files, the 105 local cases, the five text samples, the past-1.0 files, and the multi-value and reference slice stay green. Exceptions and GC are not started. No compiler bug appeared.
 
 The 105 local cases in `output/runs.txt` still match `.tools/wasm_ref`.

@@ -1,5 +1,13 @@
 # WebAssembly notes
 
+Exceptions are in, and they run only with `--post`. The legacy proposal is the one this turn implements: a tag, `try`, `catch`, `catch_all`, `delegate`, `throw`, and `rethrow`. A throw with no handler traps. Wasm 1.0 mode rejects a tag section, a tag import, and the exception opcodes. `throw.0.wasm` exits 4 under `--wasm1` and under the default mode. The same module loads with `--post`. `throw-if i32 10` prints `trap`.
+
+The official legacy files were converted with `wast2json --enable-exceptions --enable-tail-call` into `/tmp/wasm-eh`. `run_core.py --post --root /tmp/wasm-eh` treats `assert_exception` as a trap, because an unhandled throw traps. The runner counts assertions and not the module or register commands. `throw` passes 10, `rethrow` passes 15, `try_catch` passes 37, and `try_delegate` passes 22. Fail 0. Skip 0. The JSON command counts are 11, 16, 41, and 23. `try_catch` uses the store, because the later modules import a tag and a function from the registered module.
+
+The text parser still does not read exception syntax. The checked commands are the converted binaries.
+
+The 73 Wasm 1.0 files still pass 18480 commands with `--wasm1`. The 105 local cases still match. The five text samples still match. The past-1.0 files still pass 6412 commands with `--post`. The multi-value and reference slice still passes 1403 commands with `--post`. The SIMD files still pass 25514 commands. GC is not started. No compiler bug appeared. The port still uses no `wild`.
+
 SIMD (`v128`) is in, and it runs only with `--post`. A v128 module exits 4 under `--wasm1`. The converted official SIMD files under `/tmp/wasm-simd` pass 25514 commands, fail 0, skip 0. `simd_lane` passes 463 and includes extract, replace, shuffle, and swizzle. `simd_load` passes 25 and `simd_store` passes 26. `simd_linking.wast` converts to a module, a register, and a second module, with no assertions, so that file checks 0 commands. The 73 Wasm 1.0 files still pass 18480 commands with `--wasm1`. The 105 local cases still match. The five text samples still match. The past-1.0 files still pass 6412 commands with `--post`. The multi-value and reference slice still passes 1403 commands with `--post`. Exceptions and GC are not started. No compiler bug appeared. The port still uses no `wild`.
 
 Multi-value and the Wasm 1.0-adjacent reference instructions are in. A function and a block can return more than one value. A function body that leaves the wrong number of results is rejected, and a block that declares two results and yields one is rejected. `funcref` and `externref` values, `ref.null`, `ref.is_null`, `ref.func`, `table.get`, and `table.set` run. Typed function references, SIMD, GC, and exceptions are not in this turn.

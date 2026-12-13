@@ -221,7 +221,7 @@ def run_store_file(name, commands):
         if kind == "register":
             lines.append("reg " + cmd["as"])
             continue
-        if kind in ("assert_return", "assert_trap", "assert_exhaustion", "action"):
+        if kind in ("assert_return", "assert_trap", "assert_exhaustion", "assert_exception", "action"):
             action = cmd["action"]
             path = current
             if action.get("module"):
@@ -231,7 +231,7 @@ def run_store_file(name, commands):
             else:
                 lines.append("call " + str(folder / path) + " " + script_line(action["field"], action.get("args", [])))
             expect = "void"
-            if kind == "assert_trap":
+            if kind == "assert_trap" or kind == "assert_exception":
                 expect = "trap"
             elif kind == "assert_exhaustion":
                 expect = "exhaust"
@@ -374,7 +374,7 @@ def run_file(name):
                         continue
                 break
             continue
-        if kind in ("assert_return", "assert_trap", "assert_exhaustion", "action"):
+        if kind in ("assert_return", "assert_trap", "assert_exhaustion", "assert_exception", "action"):
             action = cmd["action"]
             if action.get("module") == "$module1" and current != (pair_host.name if pair_host else None):
                 flush()
@@ -402,7 +402,7 @@ def run_file(name):
                     pending.append((script_line(action["field"], action.get("args", [])), "void", cmd["line"]))
                 else:
                     pending.append((script_line(action["field"], action.get("args", [])), expected, cmd["line"]))
-            elif kind == "assert_trap":
+            elif kind == "assert_trap" or kind == "assert_exception":
                 pending.append((script_line(action["field"], action.get("args", [])), "trap", cmd["line"]))
             elif kind == "assert_exhaustion":
                 pending.append((script_line(action["field"], action.get("args", [])), "exhaust", cmd["line"]))

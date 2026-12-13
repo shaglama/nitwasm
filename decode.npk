@@ -75,6 +75,7 @@ pub struct:Module = {
     List<int64>:data_drop;
     List<int64>:elem_drop;
     int64:data_count;
+    List<int64>:tag_ty;
     string:bytes;
 };
 
@@ -296,7 +297,7 @@ func:same_bytes = bool(string:a, string:b) never fails {
     pass true;
 };
 
-func:read_exports = NIL(string:data, int64->:at, int64:stop, List<string>->:names, List<int64>->:exports, List<int64>->:kinds, int64:func_count, int64:table_count, int64:mem_count, int64:global_count) {
+func:read_exports = NIL(string:data, int64->:at, int64:stop, List<string>->:names, List<int64>->:exports, List<int64>->:kinds, int64:func_count, int64:table_count, int64:mem_count, int64:global_count, int64:tag_count, int64:mvp) {
     int64:count = relay read_u32(data, at);
     int64:i = 0i64;
     while (i < count) decreases count - i {
@@ -307,11 +308,13 @@ func:read_exports = NIL(string:data, int64->:at, int64:stop, List<string>->:name
         uint8:kind = relay byte_at(data, <-at);
         (<-at) = (<-at) + 1i64;
         int64:index = relay read_u32(data, at);
-        if (kind > 3u8) { fail BadWasm; }
+        if (kind > 4u8) { fail BadWasm; }
+        if (kind == 4u8 && mvp != 0i64) { fail BadWasm; }
         if (kind == 0u8 && index >= func_count) { fail BadWasm; }
         if (kind == 1u8 && index >= table_count) { fail BadWasm; }
         if (kind == 2u8 && index >= mem_count) { fail BadWasm; }
         if (kind == 3u8 && index >= global_count) { fail BadWasm; }
+        if (kind == 4u8 && index >= tag_count) { fail BadWasm; }
         int64:seen = 0i64;
         while (seen < names.count) decreases names.count - seen {
             if (raw same_bytes((<-names)[seen], name)) { fail BadWasm; }
@@ -468,6 +471,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
     List<int64>:import_has_max = raw list_init::<int64>(2i64);
     List<int64>:global_from = raw list_init::<int64>(2i64);
     List<int64>:global_src = raw list_init::<int64>(2i64);
+    List<int64>:tag_ty = raw list_init::<int64>(2i64);
     int64:seen_mem = 0i64;
     int64:seen_global = 0i64;
     int64:seen_data = 0i64;
@@ -631,7 +635,26 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                         drop list_push(@global_hi, 0i64);
                                         drop list_push(@global_from, 0i64);
                                         drop list_push(@global_src, 0i64);
-                                    } else { fail BadWasm; }
+                                    } else {
+                                        if (kind == 4u8) {
+                                            if (mvp != 0i64) { fail BadWasm; }
+                                            uint8:attr = relay byte_at(data, at);
+                                            at = at + 1i64;
+                                            if (attr != 0u8) { fail BadWasm; }
+                                            int64:tty = relay read_u32(data, @at);
+                                            if (tty >= types.count || types[tty].rets != 0i64) { fail BadWasm; }
+                                            drop list_push(@import_mod, string_concat(mod_name, ""));
+                                            drop list_push(@import_kind, 4i64);
+                                            drop list_push(@import_ty, tty);
+                                            drop list_push(@import_mut, 0i64);
+                                            drop list_push(@import_min, 0i64);
+                                            drop list_push(@import_max, 0i64);
+                                            drop list_push(@import_has_max, 0i64);
+                                            drop list_push(@import_field, string_concat(field, ""));
+                                            drop list_push(@tag_ty, tty);
+                                            if (known == 0i64) { link_bad = 1i64; }
+                                        } else { fail BadWasm; }
+                                    }
                                 }
                             }
                         }
@@ -810,7 +833,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                         int64:mem_count = 0i64;
                         table_count = table_lo.count;
                         if (has_mem != 0i64) { mem_count = 1i64; }
-                        relay read_exports(data, @at, stop, @names, @exports, @export_kind, funcs.count, table_count, mem_count, global_ty.count);
+                        relay read_exports(data, @at, stop, @names, @exports, @export_kind, funcs.count, table_count, mem_count, global_ty.count, tag_ty.count, mvp);
                         seen_export = 1i64;
                     } else {
                         if (id == 8u8) {
@@ -966,7 +989,23 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                 if (at != stop) { fail BadWasm; }
                                 seen_data = 1i64;
                             } else {
+                            if (id == 13u8) {
+                                if (mvp != 0i64) { fail BadWasm; }
+                                int64:count = relay read_u32(data, @at);
+                                int64:ti = 0i64;
+                                while (ti < count) decreases count - ti {
+                                    uint8:attr = relay byte_at(data, at);
+                                    at = at + 1i64;
+                                    if (attr != 0u8) { fail BadWasm; }
+                                    int64:tty = relay read_u32(data, @at);
+                                    if (tty >= types.count || types[tty].rets != 0i64) { fail BadWasm; }
+                                    drop list_push(@tag_ty, tty);
+                                    ti = ti + 1i64;
+                                }
+                                if (at != stop) { fail BadWasm; }
+                            } else {
                                 fail BadWasm;
+                            }
                             }
                             }
                         }
@@ -1047,6 +1086,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
         data_drop: move(data_drop),
         elem_drop: move(elem_drop),
         data_count: data_count,
+        tag_ty: move(tag_ty),
         bytes: move(data)
     };
 };

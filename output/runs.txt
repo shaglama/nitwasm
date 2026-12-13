@@ -376,3 +376,32 @@ past-1.0 --post commands failed: 0
 slice --post commands passed: 1403
 slice --post commands failed: 0
 v128 module under --wasm1 exit 4. The same module runs with --post.
+
+official legacy exception tests, converted with wast2json --enable-exceptions --enable-tail-call
+throw pass pass 10 fail 0 skipped 0
+rethrow pass pass 15 fail 0 skipped 0
+try_catch pass pass 37 fail 0 skipped 0
+try_delegate pass pass 22 fail 0 skipped 0
+exception files: 4
+exception commands passed: 84
+exception commands failed: 0
+exception commands skipped: 0
+JSON command counts, including module and register commands: throw 11, rethrow 16, try_catch 41, try_delegate 23.
+assert_exception is checked as a trap. An unhandled throw prints trap.
+throw.0.wasm under --wasm1 exits 4. The same module loads with --post.
+Wasm 1.0 rerun --wasm1 files: 73
+Wasm 1.0 commands passed: 18480
+Wasm 1.0 commands failed: 0
+Wasm 1.0 commands skipped: 0
+local matches: 105
+local differences: 0
+valid text cases: 5
+valid text failures: 0
+past-1.0 --post commands passed: 6412
+past-1.0 --post commands failed: 0
+slice --post commands passed: 1403
+slice --post commands failed: 0
+SIMD files: 58
+SIMD commands passed: 25514
+SIMD commands failed: 0
+SIMD commands skipped: 0
