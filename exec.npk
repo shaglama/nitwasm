@@ -1750,10 +1750,27 @@ func:table_rec = int64(List<int64>->:lim, int64:inst, int64:tb) never fails {
     pass 0i64 - 1i64;
 };
 
+func:table_rec_direct = int64(List<int64>->:lim, int64:inst, int64:tb) {
+    // The direct form of table_rec (E-5, finding 1): the creation block in
+    // table_grow_at is the records' only producer and appends an instance's
+    // records consecutively in table order, so table tb's record sits at
+    // rec0 + 4*tb, with no scan. -1 when this instance has no records. The
+    // field check (finding 3) fails E9 if the record found there is not
+    // this table's, so a later change to the layout cannot silently read
+    // another instance's record.
+    if ((<-lim).count <= 5i64) { pass 0i64 - 1i64; }
+    int64:rec0 = raw table_rec(lim, inst, 0i64);
+    if (rec0 < 0i64) { pass 0i64 - 1i64; }
+    int64:rec = rec0 + 4i64 * tb;
+    if (rec + 3i64 >= (<-lim).count) { fail E9; }
+    if ((<-lim)[rec] != inst || (<-lim)[rec + 1i64] != tb) { fail E9; }
+    pass rec;
+};
+
 func:table_base_of = int64(Module->:m, List<int64>->:lim, int64:inst, int64:tb) {
     if (tb < 0i64 || tb >= m.table_base.count) { fail BadWasm; }
     if (m.table_lo.count == 1i64) { pass m.table_base[tb]; }
-    int64:r = raw table_rec(lim, inst, tb);
+    int64:r = relay table_rec_direct(lim, inst, tb);
     if (r >= 0i64) { pass (<-lim)[r + 2i64]; }
     pass m.table_base[tb];
 };
@@ -1765,7 +1782,7 @@ func:table_size = int64(Module->:m, int64:tb, int64:linked, int64:inst, List<int
         pass (<-tbanks)[bk].count;
     }
     if (m.table_lo.count == 1i64) { pass raw tab_len(linked, inst, tab, tbanks, tab_owner); }
-    int64:r = raw table_rec(lim, inst, tb);
+    int64:r = relay table_rec_direct(lim, inst, tb);
     if (r >= 0i64) { pass (<-lim)[r + 3i64]; }
     pass m.table_lo[tb];
 };
@@ -1806,13 +1823,11 @@ func:table_grow_at = NIL(Module->:m, int64:tb, int64:delta, int64:initv, int64:l
             t0 = t0 + 1i64;
         }
     }
-    // The creation block above is the only place records are made, and
-    // it appends this instance's records consecutively in table order,
-    // so table t's record sits at rec0 + 4*t: no per-table scan (E-4,
-    // finding A — the scan made a grow O(T^2) in the number of tables).
-    int64:rec0 = raw table_rec(lim, inst, 0i64);
-    if (rec0 < 0i64) { fail BadWasm; }
-    int64:rec = rec0 + 4i64 * tb;
+    // The record is read directly (table_rec_direct): no per-table scan
+    // (E-4, finding A — the scan made a grow O(T^2) in the table count).
+    int64:rec = relay table_rec_direct(lim, inst, tb);
+    if (rec < 0i64) { fail BadWasm; }
+    int64:rec0 = rec - 4i64 * tb;
     int64:at_end = (<-lim)[rec + 2i64] + (<-lim)[rec + 3i64];
     if (at_end < 0i64 || at_end > had) { fail BadWasm; }
     // The shift below moves every later table's entries (E-3, finding 1),
@@ -1939,19 +1954,12 @@ func:tab_write = NIL(Module->:m, int64:tb, int64:linked, int64:inst, List<int64>
 func:table_max_of = int64(Module->:m, int64:tb, int64:linked, int64:inst, List<List<int64>>->:tbanks, List<int64>->:tab_owner, int64:word) {
     if (tb < 0i64 || tb >= m.table_has.count || tb >= m.table_hi.count) { fail BadWasm; }
     if (linked != 0i64) { pass relay tmap_at(tbanks, tab_owner, inst, tb, word); }
-    int64:seen = 0i64;
-    int64:i = 0i64;
-    while (i < m.import_kind.count) decreases m.import_kind.count - i {
-        if (m.import_kind[i] == 1i64) {
-            if (seen == tb) {
-                if (raw m.import_mod[i].eq("spectest")) {
-                    if (word == 1i64) { pass 1i64; }
-                    pass 20i64;
-                }
-            }
-            seen = seen + 1i64;
-        }
-        i = i + 1i64;
+    // A table imported from spectest is spectest's table (maximum 20);
+    // which tables those are is recorded at decode time (E-5, finding 2),
+    // not walked over every import on each grow.
+    if (tb < m.table_spectest.count && m.table_spectest[tb] != 0i64) {
+        if (word == 1i64) { pass 1i64; }
+        pass 20i64;
     }
     if (word == 1i64) { pass m.table_has[tb]; }
     pass m.table_hi[tb];
@@ -3884,6 +3892,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             // flight: a throwing callee returns with no results at all,
             // and the exception, not a trap, is what must propagate (E-4).
             if ((<-ex_flag)[0i64] != 0i64) { pass 0i64; }
+            if (tail_rets != sig.rets) { fail BadWasm; }
             if (gotv.count != tail_rets) { fail Trap; }
             // A tail call ends this function with the callee's results,
             // wherever it sits — block, loop, if, try (V44): every frame is
