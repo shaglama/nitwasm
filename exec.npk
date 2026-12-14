@@ -6804,6 +6804,23 @@ pub func:apply_guest = NIL(Module->:host, Module->:guest, int64:owner, List<int6
         // link is refused, after every import has been checked (fails closed).
         if (found > 1i64) { fail BadWasm; }
     }
+    // Package S-2 (S review, finding 1): an active segment item kept as an
+    // expression (struct.new, ref.i31, a longer constant, or a ref.func whose
+    // type matches only by equivalence) would need the guest's constant
+    // evaluation on the shared heap; --share refuses it at link time, before
+    // anything is written into the host's table.
+    int64:xs = 0i64;
+    while (xs < guest.elem_off.count) decreases guest.elem_off.count - xs {
+        if (guest.elem_off[xs] >= 0i64) {
+            int64:xk = 0i64;
+            while (xk < guest.elem_n[xs]) decreases guest.elem_n[xs] - xk {
+                int64:xslot = guest.elem_at[xs] + xk;
+                if (xslot < guest.elem_expr_len.count && guest.elem_expr_len[xslot] > 0i64) { fail BadWasm; }
+                xk = xk + 1i64;
+            }
+        }
+        xs = xs + 1i64;
+    }
     int64:seg = 0i64;
     while (seg < guest.elem_off.count) decreases guest.elem_off.count - seg {
         int64:off = guest.elem_off[seg];
@@ -6814,7 +6831,10 @@ pub func:apply_guest = NIL(Module->:host, Module->:guest, int64:owner, List<int6
         while (k < nidx) decreases nidx - k {
             int64:fn = guest.elem_idx[guest.elem_at[seg] + k];
             if (fn >= guest.funcs.count) { fail BadWasm; }
-            (<-tab)[off + k] = raw func_ref((owner * 1048576i64) + fn);
+            // Package S-2: a one-instruction ref.null item is the null
+            // reference, as instantiate writes it (S review, finding 1).
+            if (fn < 0i64) { (<-tab)[off + k] = 0i64 - 1i64; }
+            else { (<-tab)[off + k] = raw func_ref((owner * 1048576i64) + fn); }
             k = k + 1i64;
         }
         seg = seg + 1i64;
@@ -6878,7 +6898,14 @@ pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<i
         fail BadWasm;
     }
     if (sig.rets == 0i64) { pass CallOut{ status: 3i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
-    pass CallOut{ status: 0i64, value: ran.value, kind: sig.ret, text: string_concat("", "") };
+    // Package S-2 (S review nit): a reference, v128 or multi-value result is
+    // shown as --store shows it; a single number keeps its kind for wasm.npk.
+    string:shown = string_concat("", "");
+    if (sig.rets != 1i64 || raw is_ref(sig.ret) != 0i64 || sig.ret == 123i64) {
+        string:built = relay show_line(@sink_vals, @sink_tys, vlo, vhi, heap);
+        shown = move(built);
+    }
+    pass CallOut{ status: 0i64, value: ran.value, kind: sig.ret, text: move(shown) };
 };
 
 func:limits_ok = int64(int64:have, int64:have_max, int64:have_has, int64:want, int64:want_max, int64:want_has) never fails {

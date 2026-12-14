@@ -403,11 +403,17 @@ func:main = int32(cstring[]:argv) {
                     else {
                         if (status == 2i64) { nio_line(@out, "exhaust") ?! E9; }
                         else {
-                            if (status == 0i64 && kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(value))) ?! E9; }
+                            // Package S-2: every result is shown as --store shows it
+                            // (S added i64; this adds f32, f64, references and v128).
+                            if (status == 3i64) { nio_line(@out, "void") ?! E9; }
                             else {
-                                // Package S: an i64 result is shown as --store shows it.
-                                if (status == 0i64 && kind == 126i64) { nio_line(@out, string_concat("i64 ", raw bits_text(value))) ?! E9; }
-                                else { nio_line(@out, "void") ?! E9; }
+                                if (called.value.text.len > 0i64) { nio_line(@out, string_concat(called.value.text, "")) ?! E9; }
+                                else {
+                                    if (kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(value))) ?! E9; }
+                                    if (kind == 126i64) { nio_line(@out, string_concat("i64 ", raw bits_text(value))) ?! E9; }
+                                    if (kind == 125i64) { nio_line(@out, float_bits(value, 8i64) ?! E9) ?! E9; }
+                                    if (kind == 124i64) { nio_line(@out, float_bits(value, 16i64) ?! E9) ?! E9; }
+                                }
                             }
                         }
                     }
