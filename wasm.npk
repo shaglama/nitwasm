@@ -322,6 +322,9 @@ func:main = int32(cstring[]:argv) {
             List<int64>:sgvals = raw list_init::<int64>(4i64);
             List<int64>:stab = raw list_init::<int64>(4i64);
             List<int64>:sdrops = raw list_init::<int64>(2i64);
+            // A2 (finding 3a): one drop list per guest, index = owner; 0 is unused.
+            List<List<int64>>:gdrops = raw list_init::<List<int64>>(3i64);
+            drop list_push(@gdrops, raw list_init::<int64>(1i64));
             List<int64>:svlo = raw list_init::<int64>(4i64);
             List<int64>:svhi = raw list_init::<int64>(4i64);
             Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab, @sdrops, @svlo, @svhi, @lim);
@@ -375,7 +378,7 @@ func:main = int32(cstring[]:argv) {
                     }
                     owner = owner + 1i64;
                     Module:guest = move(guest_decoded.value);
-                    Result<NIL>:applied = apply_guest(@guest, owner, @stab);
+                    Result<NIL>:applied = apply_guest(@guest, owner, @stab, @gdrops);
                     if (applied.is_error) {
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;
@@ -384,7 +387,7 @@ func:main = int32(cstring[]:argv) {
                     if (owner == 1i64) { guest_a = move(guest); }
                     else { guest_b = move(guest); }
                 } else {
-                    Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops, @svlo, @svhi, @lim);
+                    Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops, @gdrops, @svlo, @svhi, @lim);
                     if (called.is_error) {
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;
