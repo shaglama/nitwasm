@@ -1549,6 +1549,10 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
         }
         at = stop;
     }
+    // V8's limits: at most 1,000,000 types and 1,000,000 functions. They
+    // also keep every type and function index below 2^20, the owner field
+    // of a packed heap type word and of a tagged funcref.
+    if (types.count > 1000000i64 || funcs.count > 1000000i64) { fail BadWasm; }
     if (funcs.count > import_n && seen_code == 0i64) { fail BadWasm; }
     if (seen_code != 0i64 && code_at.count != funcs.count - import_n) { fail BadWasm; }
     if (data_count >= 0i64 && seen_data == 0i64 && data_count != 0i64) { fail BadWasm; }
