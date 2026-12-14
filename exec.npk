@@ -6707,36 +6707,43 @@ func:parse_u64 = int64(string:text, int64->:at) {
 };
 
 // E-7, finding 3 (the older root under the E-6 directory fault),
-// tightened by E-8's review: a script hands a function its arguments
-// as bare integers, and any integer used to be accepted for a
-// reference-typed parameter — a forged heap or function reference
-// the function could then write through. Fail closed. A script may
-// supply, for a reference parameter:
+// tightened by E-8's review and E-9's: a script hands a function its
+// arguments as bare integers, and any integer used to be accepted
+// for a reference-typed parameter — a forged heap or function
+// reference the function could then write through. Fail closed. A
+// script may supply, for a reference parameter:
 //   - null, and only when the parameter is nullable (E-8, finding 3;
-//     any other negative is refused — parse_arg's -1 is the null
-//     token only when the token really is "null", which is peeked
-//     before parsing);
+//     the token is peeked before parsing, since parse_arg's -1 is
+//     the null token only when the token really is "null"; a CR
+//     counts as a delimiter, so CRLF scripts read the same);
 //   - a host value in [0, 2^61), and only when the parameter is
 //     anyref or externref in its own encoding (pty 110/202 or
 //     111/201 — E-8, finding 1: deciding by ref_heap(pty) mistook a
 //     concrete type at index 110 or 111 for the abstract type).
+// Any token starting with '-' is refused for a reference parameter
+// before it is parsed (E-9): spellings like -0 and
+// -18446744073709551615 used to wrap into small host values, and
+// -9223372036854775808 overflowed parse_arg's negation outright.
 // The bound is 2^61, not the heap tag's edge (E-8, finding 2): the
 // interpreter's casts also class i31-tagged (2^62) and
 // function-tagged integers as references, and negatives as null,
 // so anything at or above 2^61 could be read as a reference of some
-// kind. Below it, a value is just a host integer: it fails every
-// ref.cast (casts recognise heap references by their tag), and the
-// conversions keep it out of the typed heap — extern.convert_any
-// boxes a heap value to hold it as an extern, and
-// any.convert_extern passes a non-box value through unchanged as an
-// extern host value, never as a typed object.
-func:script_value = int64(Module->:m, int64:pty, string:text, int64->:at) {
+// kind. Below it, a value is just a host integer. It passes a cast
+// to any or extern, as a host value legitimately does; what it can
+// never do is pass a cast to a typed heap type (casts recognise
+// heap references by their tag) or become one — the conversions
+// keep it out: extern.convert_any boxes every non-negative value
+// to hold it as an extern, and any.convert_extern unboxes a kind-3
+// box and passes any other value through unchanged, as an extern
+// host value, never as a typed object.
+func:script_value = int64(int64:pty, string:text, int64->:at) {
     int64:here = <-at;
     int64:is_null = 0i64;
     if (here + 4i64 <= text.len && text.ptr[here] == 110u8 && text.ptr[here + 1i64] == 117u8 && text.ptr[here + 2i64] == 108u8 && text.ptr[here + 3i64] == 108u8) {
         int64:next = here + 4i64;
-        if (next == text.len || text.ptr[next] == 32u8 || text.ptr[next] == 10u8) { is_null = 1i64; }
+        if (next == text.len || text.ptr[next] == 32u8 || text.ptr[next] == 10u8 || text.ptr[next] == 13u8) { is_null = 1i64; }
     }
+    if (raw is_ref(pty) != 0i64 && is_null == 0i64 && here < text.len && text.ptr[here] == 45u8) { fail BadWasm; }
     int64:bits = relay parse_arg(text, at);
     if (raw is_ref(pty) == 0i64) { pass bits; }
     if (is_null != 0i64) {
@@ -6753,17 +6760,28 @@ func:parse_arg = int64(string:text, int64->:at) {
     int64:here = <-at;
     if (here + 4i64 <= text.len && text.ptr[here] == 110u8 && text.ptr[here + 1i64] == 117u8 && text.ptr[here + 2i64] == 108u8 && text.ptr[here + 3i64] == 108u8) {
         int64:next = here + 4i64;
-        if (next == text.len || text.ptr[next] == 32u8 || text.ptr[next] == 10u8) {
+        if (next == text.len || text.ptr[next] == 32u8 || text.ptr[next] == 10u8 || text.ptr[next] == 13u8) {
             (<-at) = next;
             pass 0i64 - 1i64;
         }
     }
+    int64:bits = 0i64;
     if (here < text.len && text.ptr[here] == 45u8) {
         (<-at) = here + 1i64;
         int64:mag = relay parse_u64(text, at);
-        pass 0i64 - mag;
+        // E-9: the magnitude 2^63 is INT64_MIN itself; 0 - mag would
+        // overflow and the runtime's check aborted the process (rc
+        // 91, an undocumented exit) for what is a legitimate value.
+        if (mag == 0i64 - 9223372036854775807i64 - 1i64) { bits = 0i64 - 9223372036854775807i64 - 1i64; }
+        else { bits = 0i64 - mag; }
+    } else {
+        bits = relay parse_u64(text, at);
     }
-    pass relay parse_u64(text, at);
+    // E-9: the token must end where its digits end. Without this,
+    // 0x7 read as 0 and left x7 to be taken for the next token.
+    int64:after = <-at;
+    if (after < text.len && text.ptr[after] != 32u8 && text.ptr[after] != 10u8 && text.ptr[after] != 13u8) { fail BadWasm; }
+    pass bits;
 };
 
 pub func:run_script = List<CallOut>(Module->:m, string:script, List<int64>->:lim) {
@@ -6793,7 +6811,7 @@ pub func:run_script = List<CallOut>(Module->:m, string:script, List<int64>->:lim
     List<CallOut>:out = raw list_init::<CallOut>(8i64);
     int64:at = 0i64;
     while (at < script.len) decreases script.len - at {
-        while (at < script.len && (script.ptr[at] == 32u8 || script.ptr[at] == 10u8)) decreases script.len - at {
+        while (at < script.len && (script.ptr[at] == 32u8 || script.ptr[at] == 10u8 || script.ptr[at] == 13u8)) decreases script.len - at {
             at = at + 1i64;
         }
         if (at >= script.len) { break; }
@@ -6874,7 +6892,7 @@ pub func:run_script = List<CallOut>(Module->:m, string:script, List<int64>->:lim
             while (at < script.len && script.ptr[at] == 32u8) decreases script.len - at { at = at + 1i64; }
                 int64:bits = 0i64;
                 if (m.param_ty[m.type_at[ty] + gotn] == 123i64) { bits = relay parse_v128(script, @at, @vlo, @vhi); }
-                else { bits = relay script_value(m, m.param_ty[m.type_at[ty] + gotn], script, @at); }
+                else { bits = relay script_value(m.param_ty[m.type_at[ty] + gotn], script, @at); }
                 drop list_push(@args, bits);
                 gotn = gotn + 1i64;
             }
@@ -7547,7 +7565,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
     int64:at = 0i64;
     int64:last = 0i64 - 1i64;
     while (at < script.len) decreases script.len - at {
-        while (at < script.len && (script.ptr[at] == 32u8 || script.ptr[at] == 10u8)) decreases script.len - at { at = at + 1i64; }
+        while (at < script.len && (script.ptr[at] == 32u8 || script.ptr[at] == 10u8 || script.ptr[at] == 13u8)) decreases script.len - at { at = at + 1i64; }
         if (at >= script.len) { break; }
         int64:word_at = at;
         while (at < script.len && script.ptr[at] != 32u8 && script.ptr[at] != 10u8) decreases script.len - at { at = at + 1i64; }
@@ -8116,7 +8134,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 while (at < script.len && script.ptr[at] == 32u8) decreases script.len - at { at = at + 1i64; }
                 int64:bits = 0i64;
                 if (mods[slot].param_ty[mods[slot].type_at[ty] + gotn] == 123i64) { bits = relay parse_v128(script, @at, @vlo, @vhi); }
-                else { bits = relay script_value(@(mods[slot]), mods[slot].param_ty[mods[slot].type_at[ty] + gotn], script, @at); }
+                else { bits = relay script_value(mods[slot].param_ty[mods[slot].type_at[ty] + gotn], script, @at); }
                 drop list_push(@args, bits);
                 gotn = gotn + 1i64;
             }
