@@ -357,12 +357,12 @@ func:main = int32(cstring[]:argv) {
             }
             int64:sat = 0i64;
             while (sat < share_script.len) decreases share_script.len - sat {
-                while (sat < share_script.len && (share_script.ptr[sat] == 32u8 || share_script.ptr[sat] == 10u8)) decreases share_script.len - sat {
+                while (sat < share_script.len && (share_script.ptr[sat] == 32u8 || share_script.ptr[sat] == 10u8 || share_script.ptr[sat] == 13u8)) decreases share_script.len - sat {
                     sat = sat + 1i64;
                 }
                 if (sat >= share_script.len) { break; }
                 int64:line_at = sat;
-                while (sat < share_script.len && share_script.ptr[sat] != 32u8 && share_script.ptr[sat] != 10u8) decreases share_script.len - sat {
+                while (sat < share_script.len && share_script.ptr[sat] != 32u8 && share_script.ptr[sat] != 10u8 && share_script.ptr[sat] != 13u8) decreases share_script.len - sat {
                     sat = sat + 1i64;
                 }
                 string:word = slice_text(share_script, line_at, sat - line_at) ?! E9;
@@ -375,7 +375,7 @@ func:main = int32(cstring[]:argv) {
                     }
                     while (sat < share_script.len && share_script.ptr[sat] == 32u8) decreases share_script.len - sat { sat = sat + 1i64; }
                     int64:path_at = sat;
-                    while (sat < share_script.len && share_script.ptr[sat] != 10u8 && share_script.ptr[sat] != 32u8) decreases share_script.len - sat { sat = sat + 1i64; }
+                    while (sat < share_script.len && share_script.ptr[sat] != 10u8 && share_script.ptr[sat] != 32u8 && share_script.ptr[sat] != 13u8) decreases share_script.len - sat { sat = sat + 1i64; }
                     string:guest_path = slice_text(share_script, path_at, sat - path_at) ?! E9;
                     cstring:guest_c = to_cstring(guest_path) ?! E9;
                     Result<string>:guest_got = read_file(guest_c);
