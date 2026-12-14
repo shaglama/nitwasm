@@ -185,14 +185,11 @@ def script_line(field, args):
     return " ".join(parts)
 
 
-def run_script(module, lines, pair=None):
+def run_script(module, lines):
     with tempfile.NamedTemporaryFile("w", delete=False) as handle:
         handle.write("\n".join(lines) + ("\n" if lines else ""))
         script = handle.name
-    if pair:
-        cmd = wasm_cmd("--pair", str(pair), str(module), script)
-    else:
-        cmd = wasm_cmd("--script", str(module), script)
+    cmd = wasm_cmd("--script", str(module), script)
     proc = subprocess.run(cmd, capture_output=True, text=True)
     Path(script).unlink(missing_ok=True)
     return proc.returncode, proc.stdout.splitlines(), proc.stderr
@@ -328,7 +325,7 @@ def run_file(name):
             pending = []
             return
         lines = [item[0] for item in pending]
-        code, out, err = run_script(folder / current, lines, pair_host if registered and pair_host else None)
+        code, out, err = run_script(folder / current, lines)
         if code != 0 or len(out) != len(pending):
             failed += len(pending)
             notes.append(f"batch exit {code} lines {len(out)}/{len(pending)} {err.strip()}")
