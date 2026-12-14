@@ -3380,8 +3380,11 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 }
                 if (seg >= m.data_n.count) { fail BadWasm; }
                 int64:src_n = m.data_n[seg];
-                int64:dropped = (<-drops)[seg];
-                if (linked != 0i64) { dropped = (<-drop_banks)[slot][seg]; }
+                // V5: the linked (--store) path keeps its drops in drop_banks;
+                // its local drops list is empty, so read it only when unlinked.
+                int64:dropped = 0i64;
+                if (linked == 0i64) { dropped = (<-drops)[seg]; }
+                else { dropped = (<-drop_banks)[slot][seg]; }
                 if (dropped != 0i64) { src_n = 0i64; }
                 if (mid + n > src_n || dst + n > have) { fail Trap; }
                 int64:k = 0i64;
@@ -5864,6 +5867,27 @@ func:check_module = NIL(Module->:m) {
             }
             g = g + 1i64;
         }
+        // V21: a table's initializer and each expression item of an element
+        // segment are constant expressions of the table's / segment's type.
+        int64:ti = 0i64;
+        while (ti < m.table_init_len.count) decreases m.table_init_len.count - ti {
+            if (m.table_init_len[ti] > 0i64) {
+                relay check_const(m, m.table_init_at[ti], m.table_init_len[ti], m.table_elem[ti]);
+            }
+            ti = ti + 1i64;
+        }
+        int64:seg = 0i64;
+        while (seg < m.elem_n.count) decreases m.elem_n.count - seg {
+            int64:k = 0i64;
+            while (k < m.elem_n[seg]) decreases m.elem_n[seg] - k {
+                int64:sloti = m.elem_at[seg] + k;
+                if (sloti < m.elem_expr_len.count && m.elem_expr_len[sloti] > 0i64) {
+                    relay check_const(m, m.elem_expr_at[sloti], m.elem_expr_len[sloti], m.elem_ty[seg]);
+                }
+                k = k + 1i64;
+            }
+            seg = seg + 1i64;
+        }
     }
     int64:i = 0i64;
     while (i < m.funcs.count) decreases m.funcs.count - i {
@@ -5908,17 +5932,32 @@ func:v128_const = int64(Module->:m, int64:at, int64:stop, List<int64>->:gvals, L
     pass relay vec_push(vlo, vhi, lo, hi);
 };
 
+// V16: an active segment's offset that reads an imported global uses the
+// linked global's value at instantiation (decode only saw a placeholder).
+func:seg_off = int64(int64:off, int64:gi, List<int64>->:gvals) {
+    if (off < 0i64 || gi < 0i64) { pass off; }
+    if (gi >= (<-gvals).count) { fail BadWasm; }
+    pass (<-gvals)[gi] & 4294967295i64;
+};
+
 func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:heap, List<int64>->:hdata, List<int64>->:lim) {
     if (m.link_bad != 0i64) { fail BadWasm; }
     relay check_module(m);
+    // V20: an active segment is dropped once instantiation has applied it
+    // (spec: each active segment's init is followed by data.drop/elem.drop),
+    // and a declarative element segment is dropped from the start.
     int64:di = 0i64;
     while (di < m.data_n.count) decreases m.data_n.count - di {
-        drop list_push(drops, 0i64);
+        int64:dd = 0i64;
+        if (m.data_off[di] >= 0i64) { dd = 1i64; }
+        drop list_push(drops, dd);
         di = di + 1i64;
     }
     di = 0i64;
     while (di < m.elem_n.count) decreases m.elem_n.count - di {
-        drop list_push(drops, m.elem_drop[di]);
+        int64:ed = m.elem_drop[di];
+        if (m.elem_off[di] >= 0i64) { ed = 1i64; }
+        drop list_push(drops, ed);
         di = di + 1i64;
     }
     if (m.has_mem != 0i64) {
@@ -5927,19 +5966,6 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         if (bytes > mem.count) { drop list_reserve(mem, bytes - mem.count); }
         while (mem.count < bytes) decreases bytes - mem.count {
             drop list_push(mem, 0u8);
-        }
-        int64:seg = 0i64;
-        while (seg < m.data_off.count) decreases m.data_off.count - seg {
-            int64:off = m.data_off[seg];
-            int64:nbyte = m.data_n[seg];
-            if (off < 0i64) { seg = seg + 1i64; continue; }
-            if (off + nbyte > mem.count) { fail Trap; }
-            int64:k = 0i64;
-            while (k < nbyte) decreases nbyte - k {
-                (<-mem)[off + k] = m.data_bytes[m.data_at[seg] + k];
-                k = k + 1i64;
-            }
-            seg = seg + 1i64;
         }
     }
     int64:g = 0i64;
@@ -5960,6 +5986,22 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         }
         drop list_push(gvals, gv);
         g = g + 1i64;
+    }
+    // The data copy follows the globals: an offset may read one (V16).
+    if (m.has_mem != 0i64) {
+        int64:seg = 0i64;
+        while (seg < m.data_off.count) decreases m.data_off.count - seg {
+            int64:off = relay seg_off(m.data_off[seg], m.data_off_g[seg], gvals);
+            int64:nbyte = m.data_n[seg];
+            if (off < 0i64) { seg = seg + 1i64; continue; }
+            if (off + nbyte > mem.count) { fail Trap; }
+            int64:k = 0i64;
+            while (k < nbyte) decreases nbyte - k {
+                (<-mem)[off + k] = m.data_bytes[m.data_at[seg] + k];
+                k = k + 1i64;
+            }
+            seg = seg + 1i64;
+        }
     }
     relay fill_elems(m, gvals, heap, hdata, lim, 0i64);
     if (m.has_table != 0i64) {
@@ -5989,7 +6031,7 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         }
         int64:seg = 0i64;
         while (seg < m.elem_off.count) decreases m.elem_off.count - seg {
-            int64:off = m.elem_off[seg];
+            int64:off = relay seg_off(m.elem_off[seg], m.elem_off_g[seg], gvals);
             int64:nidx = m.elem_n[seg];
             if (off < 0i64) { seg = seg + 1i64; continue; }
             int64:tb = m.elem_table[seg];
@@ -6994,7 +7036,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             if (mvp != 0i64 && module.has_mem != 0i64) {
                 int64:seg = 0i64;
                 while (seg < module.data_off.count) decreases module.data_off.count - seg {
-                    int64:off = module.data_off[seg];
+                    int64:off = relay seg_off(module.data_off[seg], module.data_off_g[seg], @fresh_g);
                     int64:nbyte = module.data_n[seg];
                     int64:have = fresh_mem.count;
                     if (mem_from != slot) { have = mems[mem_from].count; }
@@ -7006,7 +7048,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             if (mvp != 0i64 && module.has_table != 0i64) {
                 int64:seg = 0i64;
                 while (seg < module.elem_off.count) decreases module.elem_off.count - seg {
-                    int64:off = module.elem_off[seg];
+                    int64:off = relay seg_off(module.elem_off[seg], module.elem_off_g[seg], @fresh_g);
                     int64:nidx = module.elem_n[seg];
                     int64:have = fresh_tab.count;
                     int64:tb = module.elem_table[seg];
@@ -7036,7 +7078,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             if (module.has_table != 0i64) {
                 int64:seg = 0i64;
                 while (seg < module.elem_off.count) decreases module.elem_off.count - seg {
-                    int64:off = module.elem_off[seg];
+                    int64:off = relay seg_off(module.elem_off[seg], module.elem_off_g[seg], @fresh_g);
                     int64:nidx = module.elem_n[seg];
                     if (off < 0i64) { seg = seg + 1i64; continue; }
                     if (seg_trap != 0i64) { seg = seg + 1i64; continue; }
@@ -7081,7 +7123,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             if (module.has_mem != 0i64) {
                 int64:seg = 0i64;
                 while (seg < module.data_off.count) decreases module.data_off.count - seg {
-                    int64:off = module.data_off[seg];
+                    int64:off = relay seg_off(module.data_off[seg], module.data_off_g[seg], @fresh_g);
                     int64:nbyte = module.data_n[seg];
                     if (off < 0i64) { seg = seg + 1i64; continue; }
                     if (seg_trap != 0i64) { seg = seg + 1i64; continue; }
@@ -7104,13 +7146,18 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             }
             List<int64>:fresh_drops = raw list_init::<int64>(2i64);
             int64:drop_i = 0i64;
+            // V20: as in instantiate, active segments are dropped once applied.
             while (drop_i < module.data_n.count) decreases module.data_n.count - drop_i {
-                drop list_push(@fresh_drops, 0i64);
+                int64:dd = 0i64;
+                if (module.data_off[drop_i] >= 0i64) { dd = 1i64; }
+                drop list_push(@fresh_drops, dd);
                 drop_i = drop_i + 1i64;
             }
             drop_i = 0i64;
             while (drop_i < module.elem_n.count) decreases module.elem_n.count - drop_i {
-                drop list_push(@fresh_drops, module.elem_drop[drop_i]);
+                int64:ed = module.elem_drop[drop_i];
+                if (module.elem_off[drop_i] >= 0i64) { ed = 1i64; }
+                drop list_push(@fresh_drops, ed);
                 drop_i = drop_i + 1i64;
             }
             drop list_push(@drop_banks, move(fresh_drops));

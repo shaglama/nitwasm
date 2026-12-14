@@ -45,6 +45,7 @@ pub struct:Module = {
     List<int64>:ret_at;
     List<int64>:elem_table;
     List<int64>:elem_off;
+    List<int64>:elem_off_g;
     List<int64>:elem_at;
     List<int64>:elem_n;
     List<int64>:elem_idx;
@@ -71,6 +72,7 @@ pub struct:Module = {
     List<int64>:global_hi;
     int64:post;
     List<int64>:data_off;
+    List<int64>:data_off_g;
     List<uint8>:data_bytes;
     List<int64>:data_at;
     List<int64>:data_n;
@@ -758,6 +760,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
     List<int64>:global_lo = raw list_init::<int64>(4i64);
     List<int64>:global_hi = raw list_init::<int64>(4i64);
     List<int64>:data_off = raw list_init::<int64>(2i64);
+    List<int64>:data_off_g = raw list_init::<int64>(2i64);
     List<uint8>:data_bytes = raw list_init::<uint8>(4i64);
     List<int64>:data_at = raw list_init::<int64>(2i64);
     List<int64>:data_n = raw list_init::<int64>(2i64);
@@ -779,6 +782,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
     List<int64>:ret_at = raw list_init::<int64>(4i64);
     List<int64>:elem_table = raw list_init::<int64>(2i64);
     List<int64>:elem_off = raw list_init::<int64>(2i64);
+    List<int64>:elem_off_g = raw list_init::<int64>(2i64);
     List<int64>:elem_at = raw list_init::<int64>(2i64);
     List<int64>:elem_n = raw list_init::<int64>(2i64);
     List<int64>:elem_idx = raw list_init::<int64>(4i64);
@@ -1122,7 +1126,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                         }
                         ti = ti + 1i64;
                     }
-                    has_table = 1i64;
+                    if (count > 0i64) { has_table = 1i64; }
                     seen_table = 1i64;
                     if (at != stop) { fail BadWasm; }
                 } else {
@@ -1300,6 +1304,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                 if (flag > 7i64) { fail BadWasm; }
                                 if (mvp != 0i64 && flag != 0i64) { fail BadWasm; }
                                 int64:off = 0i64 - 1i64;
+                                int64:offg = 0i64 - 1i64;
                                 int64:exprs = 0i64;
                                 int64:tableidx = 0i64;
                                 if (flag == 0i64 || flag == 2i64 || flag == 4i64 || flag == 6i64) {
@@ -1317,6 +1322,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                             int64:gi = relay read_u32(data, @at);
                                             if (gi >= import_globals || global_mut[gi] != 0i64 || global_ty[gi] != 127i64) { fail BadWasm; }
                                             off = global_val[gi];
+                                            offg = gi;
                                         } else { fail BadWasm; }
                                     }
                                     uint8:fin = relay byte_at(data, at);
@@ -1343,6 +1349,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                 drop list_push(@elem_ty, segty);
                                 drop list_push(@elem_table, tableidx);
                                 drop list_push(@elem_off, off);
+                                drop list_push(@elem_off_g, offg);
                                 drop list_push(@elem_at, elem_idx.count);
                                 drop list_push(@elem_n, nidx);
                                 int64:dropped = 0i64;
@@ -1365,19 +1372,36 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                             elen = at - estart;
                                         } else {
                                         at = at + 1i64;
+                                        int64:ity = 0i64;
                                         if (eop == 210u8) {
                                             fi = relay read_u32(data, @at);
                                             if (fi >= funcs.count) { fail BadWasm; }
+                                            ity = raw pack_ref(0i64, funcs[fi]);
                                         } else {
                                             if (eop == 208u8) {
                                                 int64:nul = relay read_s33(data, @at);
                                                 if (mvp != 0i64 && nul != 0i64 - 16i64 && nul != 0i64 - 17i64) { fail BadWasm; }
+                                                if (raw heap_ok(nul, types.count) == 0i64) { fail BadWasm; }
+                                                ity = raw pack_ref(1i64, nul);
                                                 fi = 0i64 - 1i64;
                                             } else { fail BadWasm; }
                                         }
                                         uint8:eend = relay byte_at(data, at);
                                         at = at + 1i64;
-                                        if (eend != 11u8) { fail BadWasm; }
+                                        if (eend != 11u8) {
+                                            // V46: a longer constant expression that starts with
+                                            // ref.func or ref.null (e.g. ref.null any; struct.new).
+                                            // Keep it as an expression item; check_const types it.
+                                            if (mvp != 0i64) { fail BadWasm; }
+                                            at = estart;
+                                            relay skip_const(data, @at);
+                                            espan = estart;
+                                            elen = at - estart;
+                                            fi = 0i64;
+                                        } else {
+                                            // V21: a one-instruction item's type must match the segment's.
+                                            if (ity == 0i64 || raw ref_fits_dec(ity, segty, @type_kind, @type_super) == 0i64) { fail BadWasm; }
+                                        }
                                         }
                                     }
                                     drop list_push(@elem_idx, fi);
@@ -1413,6 +1437,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                     if (flag > 2i64) { fail BadWasm; }
                                     if (mvp != 0i64 && flag != 0i64) { fail BadWasm; }
                                     int64:off = 0i64 - 1i64;
+                                    int64:offg = 0i64 - 1i64;
                                     if (flag != 1i64) {
                                         if (has_mem == 0i64) { fail BadWasm; }
                                         if (flag == 2i64) {
@@ -1428,6 +1453,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                                 int64:gi = relay read_u32(data, @at);
                                                 if (gi >= import_globals || global_mut[gi] != 0i64 || global_ty[gi] != 127i64) { fail BadWasm; }
                                                 off = global_val[gi];
+                                                offg = gi;
                                             } else { fail BadWasm; }
                                         }
                                         uint8:fin = relay byte_at(data, at);
@@ -1437,6 +1463,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                     int64:nbyte = relay read_u32(data, @at);
                                     if (at + nbyte > stop) { fail BadWasm; }
                                     drop list_push(@data_off, off);
+                                    drop list_push(@data_off_g, offg);
                                     drop list_push(@data_at, data_bytes.count);
                                     drop list_push(@data_n, nbyte);
                                     drop list_push(@data_drop, 0i64);
@@ -1529,6 +1556,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
         ret_at: move(ret_at),
         elem_table: move(elem_table),
         elem_off: move(elem_off),
+        elem_off_g: move(elem_off_g),
         elem_at: move(elem_at),
         elem_n: move(elem_n),
         elem_idx: move(elem_idx),
@@ -1555,6 +1583,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
         global_hi: move(global_hi),
         post: 1i64 - mvp,
         data_off: move(data_off),
+        data_off_g: move(data_off_g),
         data_bytes: move(data_bytes),
         data_at: move(data_at),
         data_n: move(data_n),
