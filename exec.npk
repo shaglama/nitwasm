@@ -3359,6 +3359,8 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
         if ((<-lim).count >= 5i64) { (<-lim)[4i64] = 2i64; }
         fail Exhaust;
     }
+    if (dsel < 0i64 || (dsel > 0i64 && dsel >= drop_banks.count)) { fail Trap; }
+    if (fi < 0i64 || fi >= m.funcs.count) { fail Trap; }
     int64:inst = slot;
     int64:ty = m.funcs[fi];
     FuncType:sig = m.types[ty];
