@@ -6706,25 +6706,46 @@ func:parse_u64 = int64(string:text, int64->:at) {
     pass value =>! int64;
 };
 
-// E-7, finding 3 (the older root under the E-6 directory fault): a
-// script hands a function its arguments as bare integers, and any
-// integer used to be accepted for a reference-typed parameter — a
-// forged heap or function reference the function could then write
-// through. Fail closed: for a reference parameter, only null and
-// externref are accepted. An externref value is a host reference by
-// design (an opaque integer, as spectest's own model has it), and
-// the only bridge from externref into the typed heap,
-// any.convert_extern, boxes it into a real heap object first, so a
-// script-supplied integer can never reach a typed heap object.
-// The same goes for anyref, the other type a script legitimately
-// fills with a host value (the extern suite's externalize rows): a
-// host integer is accepted, a heap-tagged one is refused — the tag
-// is what would make it a forged reference.
-func:script_arg = int64(Module->:m, int64:pty, int64:bits) {
+// E-7, finding 3 (the older root under the E-6 directory fault),
+// tightened by E-8's review: a script hands a function its arguments
+// as bare integers, and any integer used to be accepted for a
+// reference-typed parameter — a forged heap or function reference
+// the function could then write through. Fail closed. A script may
+// supply, for a reference parameter:
+//   - null, and only when the parameter is nullable (E-8, finding 3;
+//     any other negative is refused — parse_arg's -1 is the null
+//     token only when the token really is "null", which is peeked
+//     before parsing);
+//   - a host value in [0, 2^61), and only when the parameter is
+//     anyref or externref in its own encoding (pty 110/202 or
+//     111/201 — E-8, finding 1: deciding by ref_heap(pty) mistook a
+//     concrete type at index 110 or 111 for the abstract type).
+// The bound is 2^61, not the heap tag's edge (E-8, finding 2): the
+// interpreter's casts also class i31-tagged (2^62) and
+// function-tagged integers as references, and negatives as null,
+// so anything at or above 2^61 could be read as a reference of some
+// kind. Below it, a value is just a host integer: it fails every
+// ref.cast (casts recognise heap references by their tag), and the
+// conversions keep it out of the typed heap — extern.convert_any
+// boxes a heap value to hold it as an extern, and
+// any.convert_extern passes a non-box value through unchanged as an
+// extern host value, never as a typed object.
+func:script_value = int64(Module->:m, int64:pty, string:text, int64->:at) {
+    int64:here = <-at;
+    int64:is_null = 0i64;
+    if (here + 4i64 <= text.len && text.ptr[here] == 110u8 && text.ptr[here + 1i64] == 117u8 && text.ptr[here + 2i64] == 108u8 && text.ptr[here + 3i64] == 108u8) {
+        int64:next = here + 4i64;
+        if (next == text.len || text.ptr[next] == 32u8 || text.ptr[next] == 10u8) { is_null = 1i64; }
+    }
+    int64:bits = relay parse_arg(text, at);
     if (raw is_ref(pty) == 0i64) { pass bits; }
-    if (bits == 0i64 - 1i64) { pass bits; }
-    int64:hty = raw ref_heap(pty);
-    if ((hty == 111i64 || hty == 110i64) && raw is_heap_ref(bits) == 0i64) { pass bits; }
+    if (is_null != 0i64) {
+        if (raw ref_nullable(pty) != 0i64) { pass 0i64 - 1i64; }
+        fail BadWasm;
+    }
+    if (bits < 0i64) { fail BadWasm; }
+    if (bits >= 2305843009213693952i64) { fail BadWasm; }
+    if (pty == 111i64 || pty == 201i64 || pty == 110i64 || pty == 202i64) { pass bits; }
     fail BadWasm;
 };
 
@@ -6853,7 +6874,7 @@ pub func:run_script = List<CallOut>(Module->:m, string:script, List<int64>->:lim
             while (at < script.len && script.ptr[at] == 32u8) decreases script.len - at { at = at + 1i64; }
                 int64:bits = 0i64;
                 if (m.param_ty[m.type_at[ty] + gotn] == 123i64) { bits = relay parse_v128(script, @at, @vlo, @vhi); }
-                else { bits = relay script_arg(m, m.param_ty[m.type_at[ty] + gotn], relay parse_arg(script, @at)); }
+                else { bits = relay script_value(m, m.param_ty[m.type_at[ty] + gotn], script, @at); }
                 drop list_push(@args, bits);
                 gotn = gotn + 1i64;
             }
@@ -6875,7 +6896,10 @@ pub func:run_script = List<CallOut>(Module->:m, string:script, List<int64>->:lim
             if (ran.err == Trap) { drop list_push(@out, CallOut{ status: 1i64, value: 0i64, kind: 0i64, text: string_concat("", "") }); }
             else {
                 if (ran.err == Exhaust) { drop list_push(@out, CallOut{ status: 2i64, value: 0i64, kind: 0i64, text: string_concat("", "") }); }
-                else { fail BadWasm; }
+                else {
+                    if (ran.err == E9) { fail E9; }
+                    fail BadWasm;
+                }
             }
         } else {
             if (sig.rets == 0i64) { drop list_push(@out, CallOut{ status: 3i64, value: 0i64, kind: 0i64, text: string_concat("", "") }); }
@@ -7101,6 +7125,7 @@ pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<i
     if (ran.is_error) {
         if (ran.err == Trap) { pass CallOut{ status: 1i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
         if (ran.err == Exhaust) { pass CallOut{ status: 2i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
+        if (ran.err == E9) { fail E9; }
         fail BadWasm;
     }
     if (sig.rets == 0i64) { pass CallOut{ status: 3i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
@@ -8017,6 +8042,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 relay fresh_steps(lim);
                 Result<int64>:started = run_func(@(mods[slot]), mods[slot].start_fn, @none, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, 0i64, @sink_vals, @sink_tys, @vlo, @vhi, @heap, @hdata, lim, @tag_bank, @ex_flag, @ex_id, @ex_vals);
                 if (started.is_error) {
+                    if (started.err == E9) { fail E9; }
                     if (started.err == Exhaust) { startex = 1i64; }
                     else { trapped = 1i64; }
                 }
@@ -8090,7 +8116,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 while (at < script.len && script.ptr[at] == 32u8) decreases script.len - at { at = at + 1i64; }
                 int64:bits = 0i64;
                 if (mods[slot].param_ty[mods[slot].type_at[ty] + gotn] == 123i64) { bits = relay parse_v128(script, @at, @vlo, @vhi); }
-                else { bits = relay script_arg(@(mods[slot]), mods[slot].param_ty[mods[slot].type_at[ty] + gotn], relay parse_arg(script, @at)); }
+                else { bits = relay script_value(@(mods[slot]), mods[slot].param_ty[mods[slot].type_at[ty] + gotn], script, @at); }
                 drop list_push(@args, bits);
                 gotn = gotn + 1i64;
             }
@@ -8109,7 +8135,10 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 if (ran.err == Trap) { drop list_push(@out, "trap"); }
                 else {
                     if (ran.err == Exhaust) { drop list_push(@out, "exhaust"); }
-                    else { fail BadWasm; }
+                    else {
+                        if (ran.err == E9) { fail E9; }
+                        fail BadWasm;
+                    }
                 }
             } else {
                 if (sig.rets == 0i64) { drop list_push(@out, "void"); }
