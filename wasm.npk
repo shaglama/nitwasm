@@ -153,8 +153,9 @@ func:flag_count = int64(string:text) {
     while (i < text.len) decreases text.len - i {
         uint8:c = text.ptr[i];
         if (c < 48u8 || c > 57u8) { pass 0i64 - 1i64; }
-        value = (value * 10i64) + ((c -% 48u8) => int64);
-        if (value > 4611686018427387904i64) { pass 0i64 - 1i64; }
+        int64:digit = (c -% 48u8) => int64;
+        if (value > (4611686018427387904i64 - digit) / 10i64) { pass 0i64 - 1i64; }
+        value = (value * 10i64) + digit;
         i = i + 1i64;
     }
     if (value < 1i64) { pass 0i64 - 1i64; }
@@ -180,45 +181,66 @@ func:say_exhausted = int32(NioW->:out, NioW->:err, List<int64>->:lim) {
 func:main = int32(cstring[]:argv) {
     NioW:out = raw nio_stdout();
     NioW:err = raw nio_stderr();
-    int64:skip = 0i64;
     int64:mvp = 1i64;
-    if (argv.len > 1i64) {
-        string:mode = string_from_bytes(argv[1i64].ptr, argv[1i64].len);
-        if (raw mode.eq("--wasm1")) { skip = 1i64; }
-        if (raw mode.eq("--post")) {
-            skip = 1i64;
-            mvp = 0i64;
-        }
-    }
-    // THE LIMIT FLAGS, after the mode (findings 2, 38, 39): `--steps N` is the
-    // step budget of each top-level call, `--memory BYTES` the store's budget
-    // for memories, tables and the GC heap together.
     int64:steps = raw default_steps();
     int64:budget = raw default_memory();
-    int64:scan = 0i64;
-    while (scan < 2i64) decreases 2i64 - scan {
+    string:flag = "";
+    // Keep operand positions so options can occur on either side of them.
+    int64:first = 0i64;
+    int64:second = 0i64;
+    bool:options = true;
+    int64:scan = 1i64;
+    while (scan < argv.len) decreases argv.len - scan {
+        int64:pos = scan;
+        string:opt = string_from_bytes(argv[scan].ptr, argv[scan].len);
         scan = scan + 1i64;
-        if (argv.len > 2i64 + skip) {
-            string:opt = string_from_bytes(argv[1i64 + skip].ptr, argv[1i64 + skip].len);
+        if (options) {
+            if (raw opt.eq("--")) { options = false; continue; }
+            if (raw opt.eq("--help") || raw opt.eq("-h")) {
+                nio_line(@out, "usage: wasm [--wasm1|--post] [--steps N] [--memory BYTES] FILE NAME") ?| NIL;
+                nio_line(@out, "       wasm [options] --script FILE SCRIPT | --share FILE SCRIPT | --store SCRIPT") ?| NIL;
+                nio_end(@out) ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 0i32;
+            }
+            if (raw opt.eq("--wasm1")) { mvp = 1i64; continue; }
+            if (raw opt.eq("--post")) { mvp = 0i64; continue; }
             if (raw opt.eq("--steps") || raw opt.eq("--memory")) {
-                string:num = string_from_bytes(argv[2i64 + skip].ptr, argv[2i64 + skip].len);
-                int64:given = flag_count(num) ?! E9;
+                int64:given = 0i64;
+                if (scan < argv.len) {
+                    string:num = string_from_bytes(argv[scan].ptr, argv[scan].len);
+                    given = flag_count(num) ?! E9;
+                    scan = scan + 1i64;
+                }
                 if (given < 1i64) {
                     nio_line(@err, "usage: --steps N and --memory BYTES take a positive whole number") ?| NIL;
                     nio_end(@err) ?| NIL;
                     exit 2i32;
                 }
                 if (raw opt.eq("--steps")) { steps = given; } else { budget = given; }
-                skip = skip + 2i64;
+                continue;
+            }
+            if (raw opt.eq("--store") || raw opt.eq("--script") || raw opt.eq("--share")) {
+                if (flag.len != 0i64) {
+                    nio_line(@err, "usage: wasm FILE NAME") ?| NIL;
+                    nio_end(@err) ?| NIL;
+                    exit 2i32;
+                }
+                flag = string_concat(opt, "");
+                continue;
             }
         }
+        if (first == 0i64) { first = pos; continue; }
+        if (second == 0i64) { second = pos; continue; }
+        nio_line(@err, "usage: wasm FILE NAME") ?| NIL;
+        nio_end(@err) ?| NIL;
+        exit 2i32;
     }
     List<int64>:lim = raw new_limits(steps, budget);
 
-    if (argv.len == 3i64 + skip) {
-        string:flag = string_from_bytes(argv[1i64 + skip].ptr, argv[1i64 + skip].len);
+    if (first != 0i64 && second == 0i64) {
         if (raw flag.eq("--store")) {
-            string:script_path = string_from_bytes(argv[2i64 + skip].ptr, argv[2i64 + skip].len);
+            string:script_path = string_from_bytes(argv[first].ptr, argv[first].len);
             cstring:script_c = to_cstring(script_path) ?! E9;
             Result<string>:script_got = read_file(script_c);
             if (script_got.is_error) {
@@ -252,11 +274,10 @@ func:main = int32(cstring[]:argv) {
         }
     }
 
-    if (argv.len == 4i64 + skip) {
-        string:flag = string_from_bytes(argv[1i64 + skip].ptr, argv[1i64 + skip].len);
+    if (second != 0i64 && flag.len > 0i64) {
         if (raw flag.eq("--share")) {
-            string:host_path = string_from_bytes(argv[2i64 + skip].ptr, argv[2i64 + skip].len);
-            string:share_path = string_from_bytes(argv[3i64 + skip].ptr, argv[3i64 + skip].len);
+            string:host_path = string_from_bytes(argv[first].ptr, argv[first].len);
+            string:share_path = string_from_bytes(argv[second].ptr, argv[second].len);
             cstring:host_c = to_cstring(host_path) ?! E9;
             cstring:share_c = to_cstring(share_path) ?! E9;
             Result<string>:host_got = read_file(host_c);
@@ -305,6 +326,13 @@ func:main = int32(cstring[]:argv) {
             List<int64>:svhi = raw list_init::<int64>(4i64);
             Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab, @sdrops, @svlo, @svhi, @lim);
             if (opened.is_error) {
+                if (opened.err == Exhaust) { exit say_exhausted(@out, @err, @lim) ?! E9; }
+                if (opened.err == Trap) {
+                    nio_line(@out, "trap") ?| NIL;
+                    nio_end(@out) ?| NIL;
+                    nio_end(@err) ?| NIL;
+                    exit 6i32;
+                }
                 nio_line(@err, "bad wasm") ?| NIL;
                 nio_end(@err) ?| NIL;
                 exit 4i32;
@@ -321,6 +349,12 @@ func:main = int32(cstring[]:argv) {
                 }
                 string:word = slice_text(share_script, line_at, sat - line_at) ?! E9;
                 if (raw word.eq("share")) {
+                    // invoke_one has two guest slots. A third would alias live table entries.
+                    if (owner >= 2i64) {
+                        nio_line(@err, "bad wasm") ?| NIL;
+                        nio_end(@err) ?| NIL;
+                        exit 4i32;
+                    }
                     while (sat < share_script.len && share_script.ptr[sat] == 32u8) decreases share_script.len - sat { sat = sat + 1i64; }
                     int64:path_at = sat;
                     while (sat < share_script.len && share_script.ptr[sat] != 10u8 && share_script.ptr[sat] != 32u8) decreases share_script.len - sat { sat = sat + 1i64; }
@@ -340,16 +374,15 @@ func:main = int32(cstring[]:argv) {
                         exit 4i32;
                     }
                     owner = owner + 1i64;
-                    if (owner == 1i64) { guest_a = move(guest_decoded.value); }
-                    else { guest_b = move(guest_decoded.value); }
-                    Result<NIL>:applied = apply_guest(@guest_a, 1i64, @stab);
-                    if (owner == 2i64) { applied = apply_guest(@guest_b, 2i64, @stab); }
-                    if (owner == 1i64) { applied = apply_guest(@guest_a, 1i64, @stab); }
+                    Module:guest = move(guest_decoded.value);
+                    Result<NIL>:applied = apply_guest(@guest, owner, @stab);
                     if (applied.is_error) {
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;
                         exit 4i32;
                     }
+                    if (owner == 1i64) { guest_a = move(guest); }
+                    else { guest_b = move(guest); }
                 } else {
                     Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops, @svlo, @svhi, @lim);
                     if (called.is_error) {
@@ -379,8 +412,8 @@ func:main = int32(cstring[]:argv) {
             nio_end(@err) ?| NIL;
             exit 2i32;
         }
-        string:mod_path = string_from_bytes(argv[2i64 + skip].ptr, argv[2i64 + skip].len);
-        string:script_path = string_from_bytes(argv[3i64 + skip].ptr, argv[3i64 + skip].len);
+        string:mod_path = string_from_bytes(argv[first].ptr, argv[first].len);
+        string:script_path = string_from_bytes(argv[second].ptr, argv[second].len);
         cstring:mod_c = to_cstring(mod_path) ?! E9;
         cstring:script_c = to_cstring(script_path) ?! E9;
         Result<string>:mod_got = read_file(mod_c);
@@ -412,12 +445,7 @@ func:main = int32(cstring[]:argv) {
                 nio_end(@err) ?| NIL;
                 exit 6i32;
             }
-            if (ran_script.err == Exhaust) {
-                nio_line(@out, "exhaust") ?| NIL;
-                nio_end(@out) ?| NIL;
-                nio_end(@err) ?| NIL;
-                exit 7i32;
-            }
+            if (ran_script.err == Exhaust) { exit say_exhausted(@out, @err, @lim) ?! E9; }
             nio_line(@err, "bad wasm") ?| NIL;
             nio_end(@err) ?| NIL;
             exit 4i32;
@@ -451,14 +479,14 @@ func:main = int32(cstring[]:argv) {
         exit 0i32;
     }
 
-    if (argv.len != 3i64 + skip) {
+    if (second == 0i64) {
         nio_line(@err, "usage: wasm FILE NAME") ?| NIL;
         nio_end(@err) ?| NIL;
         exit 2i32;
     }
 
-    string:path = string_from_bytes(argv[1i64 + skip].ptr, argv[1i64 + skip].len);
-    string:name = string_from_bytes(argv[2i64 + skip].ptr, argv[2i64 + skip].len);
+    string:path = string_from_bytes(argv[first].ptr, argv[first].len);
+    string:name = string_from_bytes(argv[second].ptr, argv[second].len);
     cstring:in_c = to_cstring(path) ?! E9;
     Result<string>:got = read_file(in_c);
     if (got.is_error) {
@@ -493,8 +521,17 @@ func:main = int32(cstring[]:argv) {
         nio_end(@err) ?| NIL;
         exit 4i32;
     }
-    int64:ret = export_ret(@module, name) ?! E9;
+    int64:fi = find_export(@module, name) ?! E9;
+    FuncType:sig = module.types[module.funcs[fi]];
+    int64:ret = 0i64 - 1i64;
+    if (sig.rets == 1i64) { ret = sig.ret; }
     string:shown = "";
+    if (sig.rets == 0i64) { shown = "void"; }
+    if (ret == 112i64) {
+        if (ran.value < 0i64) { shown = "funcref null"; }
+        else { shown = string_concat("funcref ", raw bits_text(ran.value)); }
+    }
+    if (ret == 111i64 && ran.value < 0i64) { shown = "externref null"; }
     if (ret == 127i64) { shown = decimal(ran.value) ?! E9; }
     if (ret == 126i64) { shown = decimal64(ran.value) ?! E9; }
     if (ret == 125i64) { shown = float_bits(ran.value, 8i64) ?! E9; }
