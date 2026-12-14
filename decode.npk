@@ -283,6 +283,13 @@ pub func:read_s33 = int64(string:data, int64->:at) {
         n = n + 1i64;
         shift = shift + 7i64;
         if ((b & 128u8) == 0u8) {
+            if (n == 5i64) {
+                if ((b & 16u8) != 0u8) {
+                    if ((b & 112u8) != 112u8) { fail BadWasm; }
+                } else {
+                    if ((b & 112u8) != 0u8) { fail BadWasm; }
+                }
+            }
             if ((b & 64u8) != 0u8) { value = value | ((0i64 - 1i64) << shift); }
             pass value;
         }
@@ -850,32 +857,40 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
             if (id == 1u8) {
                 if (seen_type != 0i64) { fail BadWasm; }
                 relay read_types(data, @at, stop, @types, @param_ty, @type_at, @ret_ty, @ret_at, @type_kind, @type_super, @type_final, @type_rec, @field_at, @field_n, @field_ty, @field_mut, mvp);
-                int64:hi = 0i64;
-                while (hi < param_ty.count) decreases param_ty.count - hi {
-                    if (param_ty[hi] >= 1099511627776i64) {
-                        int64:href = param_ty[hi] - 1099511627776i64;
-                        if (href >= 549755813888i64) { href = href - 549755813888i64; }
-                        if (href >= types.count) { fail BadWasm; }
+                int64:ti = 0i64;
+                while (ti < types.count) decreases types.count - ti {
+                    int64:rec_cur = type_rec[ti];
+                    int64:pi = 0i64;
+                    while (pi < types[ti].params) decreases types[ti].params - pi {
+                        int64:pt = param_ty[type_at[ti] + pi];
+                        if (pt >= 1099511627776i64) {
+                            int64:href = pt - 1099511627776i64;
+                            if (href >= 549755813888i64) { href = href - 549755813888i64; }
+                            if (href >= types.count || type_rec[href] > rec_cur) { fail BadWasm; }
+                        }
+                        pi = pi + 1i64;
                     }
-                    hi = hi + 1i64;
-                }
-                hi = 0i64;
-                while (hi < ret_ty.count) decreases ret_ty.count - hi {
-                    if (ret_ty[hi] >= 1099511627776i64) {
-                        int64:href = ret_ty[hi] - 1099511627776i64;
-                        if (href >= 549755813888i64) { href = href - 549755813888i64; }
-                        if (href >= types.count) { fail BadWasm; }
+                    int64:ri = 0i64;
+                    while (ri < types[ti].rets) decreases types[ti].rets - ri {
+                        int64:rt = ret_ty[ret_at[ti] + ri];
+                        if (rt >= 1099511627776i64) {
+                            int64:href = rt - 1099511627776i64;
+                            if (href >= 549755813888i64) { href = href - 549755813888i64; }
+                            if (href >= types.count || type_rec[href] > rec_cur) { fail BadWasm; }
+                        }
+                        ri = ri + 1i64;
                     }
-                    hi = hi + 1i64;
-                }
-                hi = 0i64;
-                while (hi < field_ty.count) decreases field_ty.count - hi {
-                    if (field_ty[hi] >= 1099511627776i64) {
-                        int64:href = field_ty[hi] - 1099511627776i64;
-                        if (href >= 549755813888i64) { href = href - 549755813888i64; }
-                        if (href >= types.count) { fail BadWasm; }
+                    int64:fi = 0i64;
+                    while (fi < field_n[ti]) decreases field_n[ti] - fi {
+                        int64:ft = field_ty[field_at[ti] + fi];
+                        if (ft >= 1099511627776i64) {
+                            int64:href = ft - 1099511627776i64;
+                            if (href >= 549755813888i64) { href = href - 549755813888i64; }
+                            if (href >= types.count || type_rec[href] > rec_cur) { fail BadWasm; }
+                        }
+                        fi = fi + 1i64;
                     }
-                    hi = hi + 1i64;
+                    ti = ti + 1i64;
                 }
                 seen_type = 1i64;
             } else {
@@ -885,9 +900,11 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                     int64:imp = 0i64;
                     while (imp < count) decreases count - imp {
                         int64:mod_len = relay read_u32(data, @at);
+                        relay utf8_ok(data, at, mod_len);
                         string:mod_name = relay slice_string(data, at, mod_len);
                         at = at + mod_len;
                         int64:field_len = relay read_u32(data, @at);
+                        relay utf8_ok(data, at, field_len);
                         string:field = relay slice_string(data, at, field_len);
                         at = at + field_len;
                         uint8:kind = relay byte_at(data, at);
@@ -979,10 +996,10 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                     int64:imin = relay read_u32(data, @at);
                                     int64:imax = 0i64;
                                     int64:ihas = 0i64;
-                                    if (flags > 1i64) { fail BadWasm; }
+                                    if (flags > 1i64 || imin > 65536i64) { fail BadWasm; }
                                     if (flags == 1i64) {
                                         imax = relay read_u32(data, @at);
-                                        if (imax < imin) { fail BadWasm; }
+                                        if (imax < imin || imax > 65536i64) { fail BadWasm; }
                                         ihas = 1i64;
                                     }
                                     import_mem = 1i64;
