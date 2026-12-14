@@ -3410,7 +3410,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 // V5: the linked (--store) path keeps its drops in drop_banks;
                 // its local drops list is empty, so read it only when unlinked.
                 int64:dropped = 0i64;
-                if (linked == 0i64) { dropped = (<-drops)[seg]; }
+                if (linked == 0i64) { if (seg < (<-drops).count) { dropped = (<-drops)[seg]; } }
                 else { dropped = (<-drop_banks)[slot][seg]; }
                 if (dropped != 0i64) { src_n = 0i64; }
                 if (mid + n > src_n || dst + n > have) { fail Trap; }
@@ -7120,6 +7120,11 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 continue;
             }
             int64:seg_trap = 0i64;
+            // Segments at or past the one that trapped were never reached, so
+            // they are not dropped (spec order: elements, then data).
+            int64:elem_trap = 0i64;
+            int64:elem_stop = module.elem_n.count;
+            int64:data_stop = module.data_n.count;
             if (module.has_table != 0i64) {
                 int64:seg = 0i64;
                 while (seg < module.elem_off.count) decreases module.elem_off.count - seg {
@@ -7138,7 +7143,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                             have = tbanks[tab_from].count;
                             if (tb < imp_tsize.count) { have = imp_tsize[tb]; }
                         }
-                        if (off + nidx > have) { seg_trap = 1i64; seg = seg + 1i64; continue; }
+                        if (off + nidx > have) { seg_trap = 1i64; elem_trap = 1i64; elem_stop = seg; data_stop = 0i64; seg = seg + 1i64; continue; }
                     }
                     int64:k = 0i64;
                     while (k < nidx) decreases nidx - k {
@@ -7175,7 +7180,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                     if (mvp == 0i64) {
                         int64:have = fresh_mem.count;
                         if (mem_from != slot) { have = mems[mem_from].count; }
-                        if (off + nbyte > have) { seg_trap = 1i64; seg = seg + 1i64; continue; }
+                        if (off + nbyte > have) { seg_trap = 1i64; data_stop = seg; seg = seg + 1i64; continue; }
                     }
                     int64:k = 0i64;
                     while (k < nbyte) decreases nbyte - k {
@@ -7194,7 +7199,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             // V20: as in instantiate, active segments are dropped once applied.
             while (drop_i < module.data_n.count) decreases module.data_n.count - drop_i {
                 int64:dd = 0i64;
-                if (module.data_off[drop_i] >= 0i64) { dd = 1i64; }
+                if (module.data_off[drop_i] >= 0i64 && drop_i < data_stop) { dd = 1i64; }
                 drop list_push(@fresh_drops, dd);
                 drop_i = drop_i + 1i64;
             }
@@ -7202,6 +7207,10 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             while (drop_i < module.elem_n.count) decreases module.elem_n.count - drop_i {
                 int64:ed = module.elem_drop[drop_i];
                 if (module.elem_off[drop_i] >= 0i64) { ed = 1i64; }
+                // After a trap in element segment elem_stop, that segment and every later
+                // one, declarative ones included, were never dropped (Wasm 3.0 runs
+                // each segment's init and drop in index order).
+                if (elem_trap != 0i64 && drop_i >= elem_stop) { ed = 0i64; }
                 drop list_push(@fresh_drops, ed);
                 drop_i = drop_i + 1i64;
             }

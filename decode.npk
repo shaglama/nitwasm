@@ -1417,7 +1417,17 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                             fi = 0i64;
                                         } else {
                                             // V21: a one-instruction item's type must match the segment's.
-                                            if (ity == 0i64 || raw ref_fits_dec(ity, segty, @type_kind, @type_super) == 0i64) { fail BadWasm; }
+                                            // ref_fits_dec compares type indices only, so a miss here can
+                                            // still be a match by type equivalence: keep such an item as an
+                                            // expression item and let check_const's ref_fits decide.
+                                            if (ity == 0i64 || raw ref_fits_dec(ity, segty, @type_kind, @type_super) == 0i64) {
+                                                if (mvp != 0i64) { fail BadWasm; }
+                                                at = estart;
+                                                relay skip_const(data, @at);
+                                                espan = estart;
+                                                elen = at - estart;
+                                                fi = 0i64;
+                                            }
                                         }
                                         }
                                     }
