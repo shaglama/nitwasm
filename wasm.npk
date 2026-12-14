@@ -147,7 +147,7 @@ func:slice_text = string(string:data, int64:at, int64:count) {
 // A count for `--steps` or `--memory`: decimal digits only, positive, at
 // most 2^62; anything else is -1.
 func:flag_count = int64(string:text) {
-    if (text.len < 1i64 || text.len > 19i64) { pass 0i64 - 1i64; }
+    if (text.len < 1i64) { pass 0i64 - 1i64; }
     int64:value = 0i64;
     int64:i = 0i64;
     while (i < text.len) decreases text.len - i {
