@@ -6805,7 +6805,7 @@ func:script_value = int64(int64:pty, string:text, int64->:at) {
     int64:mag = relay parse_u64(text, @scratch);
     (<-at) = dend;
     if (refp != 0i64) {
-        if (mag >= 2305843009213693952i64) { fail BadWasm; }
+        if (mag < 0i64 || mag >= 2305843009213693952i64) { fail BadWasm; }
         if (pty == 111i64 || pty == 201i64 || pty == 110i64 || pty == 202i64) { pass mag; }
         fail BadWasm;
     }
@@ -6820,6 +6820,7 @@ func:script_value = int64(int64:pty, string:text, int64->:at) {
     }
     if (neg != 0i64) {
         if (mag == 0i64 - 9223372036854775807i64 - 1i64) { pass mag; }
+        if (mag < 0i64) { fail BadWasm; }
         pass 0i64 - mag;
     }
     pass mag;
