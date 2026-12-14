@@ -1728,9 +1728,10 @@ func:table_grow_at = NIL(Module->:m, int64:tb, int64:delta, int64:initv, int64:l
     if (linked != 0i64) {
         int64:bk = relay tab_bank(tbanks, tab_owner, inst, tb);
         List<int64>->:bank = @((<-tbanks)[bk]);
+        int64:tagged = raw own_tag(linked, inst, initv);
         int64:g0 = 0i64;
         while (g0 < delta) decreases delta - g0 {
-            drop list_push(bank, initv);
+            drop list_push(bank, tagged);
             g0 = g0 + 1i64;
         }
         pass NIL;
@@ -1835,12 +1836,26 @@ func:tab_read = int64(Module->:m, int64:tb, int64:linked, int64:inst, List<int64
     pass raw tab_get(0i64, inst, tab, tbanks, tab_owner, at);
 };
 
+// A2 follow-up (finding 6): in the linked path a function reference in a
+// table carries its owner, (instance + 1) * 2^20 + function, as active
+// segments write it. A reference with no owner (ref.func, or a ref.func
+// expression in a segment) is the writing instance's own function, so it is
+// tagged with that instance before it goes into a table: by table.set,
+// table.fill, table.grow, table.init and a table's initialiser expression.
+// Null, already tagged and non-function references are left as they are.
+func:own_tag = int64(int64:linked, int64:inst, int64:value) never fails {
+    if (linked == 0i64 || raw is_func_ref(value) == 0i64) { pass value; }
+    int64:rawv = raw func_raw(value);
+    if (rawv >= 1048576i64) { pass value; }
+    pass raw func_ref(((inst + 1i64) * 1048576i64) + rawv);
+};
+
 func:tab_write = NIL(Module->:m, int64:tb, int64:linked, int64:inst, List<int64>->:tab, List<List<int64>>->:tbanks, List<int64>->:tab_owner, List<int64>->:lim, int64:i, int64:value) {
     if (linked != 0i64) {
         int64:bk = relay tab_bank(tbanks, tab_owner, inst, tb);
         List<int64>->:bank = @((<-tbanks)[bk]);
         if (i < 0i64 || i >= (<-bank).count) { fail BadWasm; }
-        (<-bank)[i] = value;
+        (<-bank)[i] = raw own_tag(linked, inst, value);
         pass NIL;
     }
     int64:at = (relay table_base_of(m, lim, inst, tb)) + i;
@@ -2525,11 +2540,17 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
         actual = guest2.funcs[callee];
     }
     if ((<-owner) > 2i64) { fail Trap; }
-    FuncType:got = m.types[actual];
+    // A2 follow-up: a guest's type index means nothing in the host, so the
+    // host's lists are read only for the host's own functions (owner 0). A
+    // guest function whose type index is past the host's types made every
+    // --share call into it exit 92 (case f1).
+    FuncType:got = want;
+    if ((<-owner) == 0i64) { got = m.types[actual]; }
     if ((<-owner) == 1i64) { got = guest1.types[actual]; }
     if ((<-owner) == 2i64) { got = guest2.types[actual]; }
     if (m.post != 0i64) {
-        int64:subok = raw deft_sub(m, actual, m, tidx);
+        int64:subok = 0i64;
+        if ((<-owner) == 0i64) { subok = raw deft_sub(m, actual, m, tidx); }
         if ((<-owner) == 1i64) { subok = raw deft_sub(guest1, actual, m, tidx); }
         if ((<-owner) == 2i64) { subok = raw deft_sub(guest2, actual, m, tidx); }
         if (subok == 0i64) { fail Trap; }
@@ -2537,19 +2558,22 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
     if (m.post == 0i64 && (want.params != got.params || want.rets != got.rets || want.ret != got.ret)) { fail Trap; }
     int64:rr2 = 0i64;
     while (m.post == 0i64 && rr2 < want.rets) decreases want.rets - rr2 {
-        int64:guest_ret = m.ret_ty[m.ret_at[actual] + rr2];
+        int64:guest_ret = 0i64;
+        if ((<-owner) == 0i64) { guest_ret = m.ret_ty[m.ret_at[actual] + rr2]; }
         if ((<-owner) == 1i64) { guest_ret = guest1.ret_ty[guest1.ret_at[actual] + rr2]; }
         if ((<-owner) == 2i64) { guest_ret = guest2.ret_ty[guest2.ret_at[actual] + rr2]; }
         if (m.ret_ty[m.ret_at[tidx] + rr2] != guest_ret) { fail Trap; }
         rr2 = rr2 + 1i64;
     }
     int64:basew2 = m.type_at[tidx];
-    int64:baseg2 = m.type_at[actual];
+    int64:baseg2 = 0i64;
+    if ((<-owner) == 0i64) { baseg2 = m.type_at[actual]; }
     if ((<-owner) == 1i64) { baseg2 = guest1.type_at[actual]; }
     if ((<-owner) == 2i64) { baseg2 = guest2.type_at[actual]; }
     int64:p = 0i64;
     while (m.post == 0i64 && p < want.params) decreases want.params - p {
-        int64:guest_ty = m.param_ty[baseg2 + p];
+        int64:guest_ty = 0i64;
+        if ((<-owner) == 0i64) { guest_ty = m.param_ty[baseg2 + p]; }
         if ((<-owner) == 1i64) { guest_ty = guest1.param_ty[baseg2 + p]; }
         if ((<-owner) == 2i64) { guest_ty = guest2.param_ty[baseg2 + p]; }
         if (m.param_ty[basew2 + p] != guest_ty) { fail Trap; }
@@ -4534,6 +4558,14 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
         }
         if (op == 251u8 || op == 211u8 || op == 212u8 || op == 213u8 || op == 214u8) {
             if (m.post == 0i64) { fail BadWasm; }
+            // A2 follow-up (finding 1): array.new_data/init_data/new_elem/
+            // init_elem in a --share guest read the guest's own drop list,
+            // the one dsel names, as memory.init and table.init do.
+            if (linked == 0i64 && dsel > 0i64) {
+                List<int64>:gc_gvals = relay gc_step(m, @at, op, move(vals), heap, hdata, lim, mem, @((<-drop_banks)[dsel]), gvals, vlo, vhi);
+                vals = move(gc_gvals);
+                continue;
+            }
             List<int64>:gc_vals = relay gc_step(m, @at, op, move(vals), heap, hdata, lim, mem, drops, gvals, vlo, vhi);
             vals = move(gc_vals);
             continue;
@@ -6509,11 +6541,41 @@ pub func:open_instance = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals,
     pass NIL;
 };
 
-pub func:apply_guest = NIL(Module->:guest, int64:owner, List<int64>->:tab, List<List<int64>>->:gdrops) {
+pub func:apply_guest = NIL(Module->:host, Module->:guest, int64:owner, List<int64>->:tab, List<List<int64>>->:gdrops) {
     if (guest.foreign_table == 0i64) { fail BadWasm; }
     if (guest.link_bad != 0i64) { fail BadWasm; }
     if (tab.count < guest.foreign_min) { fail BadWasm; }
     relay check_module(guest);
+    // A2 follow-up (finding 2, V17's --share form): the guest's foreign table
+    // import is the host's table 0, so it is checked against that table's
+    // own type, and table.grow in the guest checks the host table's maximum.
+    // The import matches only if the host table has a maximum no larger than
+    // a maximum the guest declares (Validation > Matching > Limits). Then the
+    // guest's record of the import takes the host table's maximum, which is
+    // what table_max_of reads for it.
+    if (host.table_lo.count > 0i64) {
+        List<List<int64>>:no_banks = raw list_init::<List<int64>>(1i64);
+        List<int64>:no_owner = raw list_init::<int64>(1i64);
+        int64:hhas = relay table_max_of(host, 0i64, 0i64, 0i64, @no_banks, @no_owner, 1i64);
+        int64:hhi = relay table_max_of(host, 0i64, 0i64, 0i64, @no_banks, @no_owner, 2i64);
+        int64:seen = 0i64;
+        int64:ft = 0i64 - 1i64;
+        int64:ii = 0i64;
+        while (ii < guest.import_kind.count) decreases guest.import_kind.count - ii {
+            if (guest.import_kind[ii] == 1i64) {
+                if (ft < 0i64 && raw guest.import_mod[ii].eq("spectest") == false) { ft = seen; }
+                seen = seen + 1i64;
+            }
+            ii = ii + 1i64;
+        }
+        if (ft < 0i64 || ft >= guest.table_has.count || ft >= guest.table_hi.count) { fail BadWasm; }
+        if (guest.table_has[ft] != 0i64) {
+            if (hhas == 0i64) { fail BadWasm; }
+            if (hhi > guest.table_hi[ft]) { fail BadWasm; }
+        }
+        (<-guest).table_has[ft] = hhas;
+        (<-guest).table_hi[ft] = hhi;
+    }
     int64:seg = 0i64;
     while (seg < guest.elem_off.count) decreases guest.elem_off.count - seg {
         int64:off = guest.elem_off[seg];
@@ -7237,6 +7299,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                         if (ti < module.table_init_len.count && module.table_init_len[ti] > 0i64) {
                             List<int64>:cvals = raw list_init::<int64>(4i64);
                             entry = relay eval_const(@module, module.table_init_at[ti], module.table_init_at[ti] + module.table_init_len[ti], @fresh_g, @heap, @hdata, lim, @cvals);
+                            entry = raw own_tag(1i64, slot, entry);
                         }
                     }
                     relay charge_or_stop(lim, n * 8i64);

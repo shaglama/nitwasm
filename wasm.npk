@@ -378,7 +378,7 @@ func:main = int32(cstring[]:argv) {
                     }
                     owner = owner + 1i64;
                     Module:guest = move(guest_decoded.value);
-                    Result<NIL>:applied = apply_guest(@guest, owner, @stab, @gdrops);
+                    Result<NIL>:applied = apply_guest(@host, @guest, owner, @stab, @gdrops);
                     if (applied.is_error) {
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;
