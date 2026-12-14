@@ -696,6 +696,7 @@ func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at,
         while (k < locals) decreases locals - k {
             int64:many = relay read_u32(data, at);
             if (total + many > 1000000i64) { fail BadWasm; }
+            if (many > 50000i64 || (total - sig.params) + many > 50000i64) { fail BadWasm; }
             total = total + many;
             int64:vt = relay read_val(data, at, mvp, types.count);
             int64:nloc = 0i64;
@@ -936,6 +937,8 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                             if (raw same_text(field, "print_i64") && (sig.params != 1i64 || sig.rets != 0i64 || param_ty[base] != 126i64)) { link_bad = 1i64; }
                             if (raw same_text(field, "print_f32") && (sig.params != 1i64 || sig.rets != 0i64 || param_ty[base] != 125i64)) { link_bad = 1i64; }
                             if (raw same_text(field, "print_f64") && (sig.params != 1i64 || sig.rets != 0i64 || param_ty[base] != 124i64)) { link_bad = 1i64; }
+                            if (raw same_text(field, "print_i32_f32") && (sig.params != 2i64 || sig.rets != 0i64 || param_ty[base] != 127i64 || param_ty[base + 1i64] != 125i64)) { link_bad = 1i64; }
+                            if (raw same_text(field, "print_f64_f64") && (sig.params != 2i64 || sig.rets != 0i64 || param_ty[base] != 124i64 || param_ty[base + 1i64] != 124i64)) { link_bad = 1i64; }
                             if (raw same_text(field, "print") == false && raw same_text(field, "print_i32") == false && raw same_text(field, "print_i64") == false && raw same_text(field, "print_f32") == false && raw same_text(field, "print_f64") == false && raw same_text(field, "print_i32_f32") == false && raw same_text(field, "print_f64_f64") == false) { link_bad = 1i64; }
                             drop list_push(@import_mod, string_concat(mod_name, ""));
                             drop list_push(@import_kind, 0i64);

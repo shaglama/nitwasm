@@ -76,6 +76,20 @@ func:charge_or_stop = NIL(List<int64>->:lim, int64:bytes) {
     pass NIL;
 };
 
+// Bulk operations do `n` units of work inside one instruction (finding
+// V49): charge the step budget for the units before the work starts, so a
+// bulk arm cannot do unbounded work inside a single step.
+func:spend_steps = NIL(List<int64>->:lim, int64:n) {
+    if ((<-lim).count < 5i64) { fail BadWasm; }
+    if (n < 0i64) { fail BadWasm; }
+    if (n > (<-lim)[0i64]) {
+        (<-lim)[4i64] = 1i64;
+        fail Exhaust;
+    }
+    (<-lim)[0i64] = (<-lim)[0i64] - n;
+    pass NIL;
+};
+
 func:i32_bits = int64(int64:signed) never fails {
     if (signed < 0i64) { pass signed + 4294967296i64; }
     pass signed;
@@ -1792,10 +1806,22 @@ func:table_grow_at = NIL(Module->:m, int64:tb, int64:delta, int64:initv, int64:l
             t0 = t0 + 1i64;
         }
     }
-    int64:rec = raw table_rec(lim, inst, tb);
-    if (rec < 0i64) { fail BadWasm; }
+    // The creation block above is the only place records are made, and
+    // it appends this instance's records consecutively in table order,
+    // so table t's record sits at rec0 + 4*t: no per-table scan (E-4,
+    // finding A — the scan made a grow O(T^2) in the number of tables).
+    int64:rec0 = raw table_rec(lim, inst, 0i64);
+    if (rec0 < 0i64) { fail BadWasm; }
+    int64:rec = rec0 + 4i64 * tb;
     int64:at_end = (<-lim)[rec + 2i64] + (<-lim)[rec + 3i64];
     if (at_end < 0i64 || at_end > had) { fail BadWasm; }
+    // The shift below moves every later table's entries (E-3, finding 1),
+    // and a grow's record bookkeeping runs over every later table (with
+    // delta > 0 their base records are rewritten as well): a grow is
+    // O(T) in the table count and is charged O(T), before any of it runs
+    // (E-4, finding A).
+    relay spend_steps(lim, had - at_end);
+    relay spend_steps(lim, m.table_lo.count - tb - 1i64);
     int64:g = 0i64;
     while (g < delta) decreases delta - g {
         relay tab_push(linked, inst, tab, tbanks, tab_owner, initv);
@@ -1812,11 +1838,13 @@ func:table_grow_at = NIL(Module->:m, int64:tb, int64:delta, int64:initv, int64:l
         g = g + 1i64;
     }
     (<-lim)[rec + 3i64] = (<-lim)[rec + 3i64] + delta;
-    int64:t = tb + 1i64;
-    while (t < m.table_lo.count) decreases m.table_lo.count - t {
-        int64:later = raw table_rec(lim, inst, t);
-        if (later >= 0i64) { (<-lim)[later + 2i64] = (<-lim)[later + 2i64] + delta; }
-        t = t + 1i64;
+    if (delta > 0i64) {
+        int64:t = tb + 1i64;
+        while (t < m.table_lo.count) decreases m.table_lo.count - t {
+            int64:later = rec0 + 4i64 * t;
+            (<-lim)[later + 2i64] = (<-lim)[later + 2i64] + delta;
+            t = t + 1i64;
+        }
     }
     pass NIL;
 };
@@ -1971,13 +1999,17 @@ func:vec_pop = NIL(List<int64>->:vals, List<int64>->:vlo, List<int64>->:vhi, Lis
     pass NIL;
 };
 
-func:vec_push = int64(List<int64>->:vlo, List<int64>->:vhi, int64:lo, int64:hi) {
+// A vector slot is two words of interpreter storage (V50): it is charged
+// to the memory budget like any other allocation, and a refusal is
+// exhaustion, not a trap.
+func:vec_push = int64(List<int64>->:vlo, List<int64>->:vhi, int64:lo, int64:hi, List<int64>->:lim) {
+    if (relay charge(lim, 16i64) == 0i64) { fail Exhaust; }
     drop list_push(vlo, lo);
     drop list_push(vhi, hi);
     pass vlo.count - 1i64;
 };
 
-func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List<int64>->:vlo, List<int64>->:vhi, int64:linked, int64:inst, List<uint8>->:mem, List<List<uint8>>->:mems, List<int64>->:mem_owner) {
+func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List<int64>->:vlo, List<int64>->:vhi, int64:linked, int64:inst, List<uint8>->:mem, List<List<uint8>>->:mems, List<int64>->:mem_owner, List<int64>->:lim) {
     int64:sub = relay read_u32(m.bytes, at);
     if (relay simd_known(sub) == 0i64) { fail BadWasm; }
     int64:shape = relay simd_shape(sub);
@@ -2014,7 +2046,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
             hi = hi | ((piece => int64) << (k * 8i64));
             k = k + 1i64;
         }
-        drop list_push(@vals, relay vec_push(vlo, vhi, lo, hi));
+        drop list_push(@vals, relay vec_push(vlo, vhi, lo, hi, lim));
         pass move(vals);
     }
     if (shape == 13i64) {
@@ -2041,7 +2073,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
             relay vsetb(@olo, @ohi, lane, lane_picked);
             lane = lane + 1i64;
         }
-        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
         pass move(vals);
     }
     if (shape >= 14i64 && shape <= 17i64) {
@@ -2113,7 +2145,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
                     lanei = lanei + 1i64;
                 }
             }
-            drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+            drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
             pass move(vals);
         }
         if (shape == 16i64) {
@@ -2129,7 +2161,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
                 relay vsetb(@olo, @ohi, (lane * width) + k2, (relay mem_byte(linked, inst, mem, mems, mem_owner, ea + k2)) => int64);
                 k2 = k2 + 1i64;
             }
-            drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+            drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
             pass move(vals);
         }
         int64:srcw = 1i64;
@@ -2156,7 +2188,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
             relay vput(@olo, @ohi, dstw, lanei, rawv);
             lanei = lanei + 1i64;
         }
-        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
         pass move(vals);
     }
     int64:scalar = 0i64;
@@ -2173,7 +2205,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
         relay vec_at(@vals, vlo, vhi, @alo, @ahi);
         relay trunc_to(@vals, vals.count - 1i64);
         relay simd_eval(sub, alo[0i64], ahi[0i64], scalar, 0i64, 0i64, 0i64, lb => int64, @olo, @ohi);
-        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
         pass move(vals);
     }
     if (shape == 8i64 || shape == 9i64 || shape == 10i64 || shape == 11i64) {
@@ -2212,7 +2244,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
         relay vec_at(@vals, vlo, vhi, @alo, @ahi);
         relay trunc_to(@vals, vals.count - 1i64);
         relay simd_eval(sub, alo[0i64], ahi[0i64], blo[0i64], bhi[0i64], clo[0i64], chi[0i64], 0i64, @olo, @ohi);
-        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
         pass move(vals);
     }
     if (shape == 1i64 || shape == 19i64) {
@@ -2222,7 +2254,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
         relay vec_at(@vals, vlo, vhi, @alo, @ahi);
         relay trunc_to(@vals, vals.count - 1i64);
         relay simd_eval(sub, alo[0i64], ahi[0i64], blo[0i64], bhi[0i64], 0i64, 0i64, 0i64, @olo, @ohi);
-        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
         pass move(vals);
     }
     if (shape == 20i64) {
@@ -2230,7 +2262,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
         relay vec_at(@vals, vlo, vhi, @alo, @ahi);
         relay trunc_to(@vals, vals.count - 1i64);
         relay simd_eval(sub, alo[0i64], ahi[0i64], 0i64, 0i64, 0i64, 0i64, scalar, @olo, @ohi);
-        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
         pass move(vals);
     }
     if (shape >= 4i64 && shape <= 7i64) {
@@ -2238,7 +2270,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
         scalar = vals[vals.count - 1i64];
         relay trunc_to(@vals, vals.count - 1i64);
         relay simd_eval(sub, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, scalar, @olo, @ohi);
-        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+        drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
         pass move(vals);
     }
     if (vals.count < 1i64) { fail BadWasm; }
@@ -2249,7 +2281,7 @@ func:simd_step = List<int64>(Module->:m, int64->:at, move List<int64>:vals, List
         pass move(vals);
     }
     relay simd_eval(sub, alo[0i64], ahi[0i64], 0i64, 0i64, 0i64, 0i64, 0i64, @olo, @ohi);
-    drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64]));
+    drop list_push(@vals, relay vec_push(vlo, vhi, olo[0i64], ohi[0i64], lim));
     pass move(vals);
 };
 
@@ -2794,12 +2826,13 @@ func:cast_real = int64(Module->:m, List<int64>->:heap, int64:val, int64:heapty, 
 
 // An object is 4 header words and `count` data words, 8 bytes each, counted
 // against the memory budget before anything is allocated (findings 23, 40):
-// past the budget, the allocation traps.
+// past the budget, the run is out of memory budget — exhaustion (exit 7),
+// in instantiation and at run time alike (V52).
 func:alloc_obj = int64(List<int64>->:heap, List<int64>->:hdata, List<int64>->:lim, int64:kind, int64:ty, int64:count) {
     if (count < 0i64 || count > 140737488355328i64) { fail Trap; }
     if (relay charge(lim, (count + 4i64) * 8i64) == 0i64) {
         (<-lim)[4i64] = 3i64;
-        fail Trap;
+        fail Exhaust;
     }
     int64:index = heap.count / 4i64;
     drop list_push(heap, kind);
@@ -2966,7 +2999,7 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
             while (i < n) decreases n - i {
                 int64:kind = relay field_kind(m, ty, i);
                 if (relay is_ref(kind) != 0i64) { (<-hdata)[start + i] = 0i64 - 1i64; }
-                if (kind == 123i64) { (<-hdata)[start + i] = relay vec_push(vlo, vhi, 0i64, 0i64); }
+                if (kind == 123i64) { (<-hdata)[start + i] = relay vec_push(vlo, vhi, 0i64, 0i64, lim); }
                 i = i + 1i64;
             }
         }
@@ -3013,8 +3046,9 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
         if (sub == 7i64) {
             int64:ek = m.field_ty[m.field_at[ty]];
             if (relay is_ref(ek) != 0i64) { fill = 0i64 - 1i64; }
-            if (ek == 123i64) { fill = relay vec_push(vlo, vhi, 0i64, 0i64); }
+            if (ek == 123i64) { fill = relay vec_push(vlo, vhi, 0i64, 0i64, lim); }
         }
+        relay spend_steps(lim, n);
         int64:obj = relay alloc_obj(heap, hdata, lim, 2i64, (own * 1048576i64) + ty, n);
         int64:start = relay heap_slot(heap, obj, 2i64);
         int64:i = 0i64;
@@ -3095,6 +3129,7 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
         if (n < 0i64 || src < 0i64 || src + (n * width) > have) { fail Trap; }
         if (sub == 9i64) {
             relay trunc_to(@vals, vals.count - 2i64);
+            relay spend_steps(lim, n);
             int64:obj = relay alloc_obj(heap, hdata, lim, 2i64, (own * 1048576i64) + ty, n);
             int64:start = relay heap_slot(heap, obj, 2i64);
             int64:i = 0i64;
@@ -3116,7 +3151,7 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
                         hi = hi | ((m.data_bytes[dat + 8i64] => int64) << (vb * 8i64));
                         vb = vb + 1i64;
                     }
-                    bits = relay vec_push(vlo, vhi, lo, hi);
+                    bits = relay vec_push(vlo, vhi, lo, hi, lim);
                 }
                 (<-hdata)[start + i] = bits;
                 i = i + 1i64;
@@ -3127,6 +3162,7 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
         if (refv < 0i64) { fail Trap; }
         int64:alen = relay heap_slot(heap, refv, 3i64);
         if (dst < 0i64 || dst + n > alen) { fail Trap; }
+        relay spend_steps(lim, n);
         int64:start = relay heap_slot(heap, refv, 2i64);
         int64:i = 0i64;
         while (i < n) decreases n - i {
@@ -3147,7 +3183,7 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
                     hi = hi | ((m.data_bytes[dat + 8i64] => int64) << (vb * 8i64));
                     vb = vb + 1i64;
                 }
-                bits = relay vec_push(vlo, vhi, lo, hi);
+                bits = relay vec_push(vlo, vhi, lo, hi, lim);
             }
             (<-hdata)[start + dst + i] = bits;
             i = i + 1i64;
@@ -3173,6 +3209,7 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
         if (slot_drop < drops.count && (<-drops)[slot_drop] != 0i64) { have = 0i64; }
         if (n < 0i64 || src < 0i64 || src + n > have) { fail Trap; }
         if (sub == 10i64) {
+            relay spend_steps(lim, n);
             relay trunc_to(@vals, vals.count - 2i64);
             int64:obj = relay alloc_obj(heap, hdata, lim, 2i64, (own * 1048576i64) + ty, n);
             int64:start = relay heap_slot(heap, obj, 2i64);
@@ -3188,6 +3225,7 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
         if (refv < 0i64) { fail Trap; }
         int64:alen = relay heap_slot(heap, refv, 3i64);
         if (dst < 0i64 || dst + n > alen) { fail Trap; }
+        relay spend_steps(lim, n);
         int64:start = relay heap_slot(heap, refv, 2i64);
         int64:i = 0i64;
         while (i < n) decreases n - i {
@@ -3207,6 +3245,7 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
         if (refv < 0i64) { fail Trap; }
         int64:alen = relay heap_slot(heap, refv, 3i64);
         if (n < 0i64 || dst < 0i64 || dst + n > alen) { fail Trap; }
+        relay spend_steps(lim, n);
         int64:start = relay heap_slot(heap, refv, 2i64);
         int64:i = 0i64;
         while (i < n) decreases n - i {
@@ -3227,6 +3266,7 @@ func:gc_step = List<int64>(Module->:m, int64->:at, uint8:op, move List<int64>:va
         int64:dn = relay heap_slot(heap, dref, 3i64);
         int64:sn = relay heap_slot(heap, sref, 3i64);
         if (n < 0i64 || dst < 0i64 || src < 0i64 || dst + n > dn || src + n > sn) { fail Trap; }
+        relay spend_steps(lim, n);
         int64:dstart = relay heap_slot(heap, dref, 2i64);
         int64:sstart = relay heap_slot(heap, sref, 2i64);
         List<int64>:tmp = raw list_init::<int64>(n + 1i64);
@@ -3505,13 +3545,16 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
         i = i + 1i64;
     }
     int64:defined = fi - m.import_n;
+    // A frame's locals are charged before they are built (E-3 finding 2,
+    // E-4 nit), and a v128 local's slot is created through vec_push, so
+    // the memory budget sees it like every other v128 (E-4, finding B).
+    if ((<-lim).count < 5i64) { fail BadWasm; }
+    relay spend_steps(lim, m.local_n[defined]);
     while (locals.count < m.local_n[defined]) decreases m.local_n[defined] - locals.count {
         int64:init = 0i64;
         if (relay is_ref(m.local_ty[m.local_at[defined] + locals.count]) != 0i64) { init = 0i64 - 1i64; }
         if (m.local_ty[m.local_at[defined] + locals.count] == 123i64) {
-            drop list_push(vlo, 0i64);
-            drop list_push(vhi, 0i64);
-            init = vlo.count - 1i64;
+            init = relay vec_push(vlo, vhi, 0i64, 0i64, lim);
         }
         drop list_push(@locals, init);
     }
@@ -3551,7 +3594,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
     while (at < stop) decreases cap - steps {
         steps = steps + 1i64;
         int64:fuel = (<-lim)[0i64] - 1i64;
-        if (steps >= cap || fuel < 0i64) {
+        if (fuel < 0i64) {
             (<-lim)[4i64] = 1i64;
             fail Exhaust;
         }
@@ -3619,6 +3662,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 int64:have = raw mem_len(linked, slot, mem, mems, mem_owner);
                 if (sub == 11i64) {
                     if (dst + n > have) { fail Trap; }
+                    relay spend_steps(lim, n);
                     uint8:fill = (mid =>! uint64 & 255u64) =>! uint8;
                     int64:k = 0i64;
                     while (k < n) decreases n - k {
@@ -3629,6 +3673,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 }
                 if (sub == 10i64) {
                     if (dst + n > have || mid + n > have) { fail Trap; }
+                    relay spend_steps(lim, n);
                     List<uint8>:snap = raw list_init::<uint8>(4i64);
                     int64:k = 0i64;
                     while (k < n) decreases n - k {
@@ -3652,6 +3697,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 if (linked != 0i64) { dropped = (<-drop_banks)[slot][seg]; }
                 if (dropped != 0i64) { src_n = 0i64; }
                 if (mid + n > src_n || dst + n > have) { fail Trap; }
+                relay spend_steps(lim, n);
                 int64:k = 0i64;
                 while (k < n) decreases n - k {
                     uint8:byte = m.data_bytes[m.data_at[seg] + mid + k];
@@ -3703,6 +3749,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 if (sub == 14i64) {
                     int64:shave = relay table_size(m, stb, linked, slot, tab, tbanks, tab_owner, lim);
                     if (dst + n > have || mid + n > shave) { fail Trap; }
+                    relay spend_steps(lim, n);
                     List<int64>:snap = raw list_init::<int64>(4i64);
                     int64:k = 0i64;
                     while (k < n) decreases n - k {
@@ -3725,6 +3772,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 if (linked != 0i64) { dropped = (<-drop_banks)[slot][slot_drop]; }
                 if (dropped != 0i64) { src_n = 0i64; }
                 if (mid + n > src_n || dst + n > have) { fail Trap; }
+                relay spend_steps(lim, n);
                 int64:k = 0i64;
                 while (k < n) decreases n - k {
                     int64:sloti = m.elem_at[seg] + mid + k;
@@ -3771,6 +3819,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 relay trunc_to(@vals, vals.count - 3i64);
                 int64:tsz = relay table_size(m, tb, linked, slot, tab, tbanks, tab_owner, lim);
                 if (n < 0i64 || dst < 0i64 || dst + n > tsz) { fail Trap; }
+                relay spend_steps(lim, n);
                 int64:g = 0i64;
                 while (g < n) decreases n - g {
                     relay tab_write(m, tb, linked, slot, tab, tbanks, tab_owner, lim, dst + g, fill);
@@ -3827,14 +3876,34 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                     if (dsel == 2i64 && towner == 2i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 2i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
                 }
             }
+            // An exception from the callee is NOT routed to this function's
+            // handlers: the tail call has already replaced this frame, so
+            // the exception belongs to the caller (the EH suites' assert_
+            // exception rows for return_call inside a try pin this down).
+            // The count guard below runs only when no exception is in
+            // flight: a throwing callee returns with no results at all,
+            // and the exception, not a trap, is what must propagate (E-4).
             if ((<-ex_flag)[0i64] != 0i64) { pass 0i64; }
+            if (gotv.count != tail_rets) { fail Trap; }
+            // A tail call ends this function with the callee's results,
+            // wherever it sits — block, loop, if, try (V44): every frame is
+            // discarded and the function completes as at its own end.
+            relay trunc_to(@vals, 0i64);
             int64:ri = 0i64;
             while (ri < gotv.count) decreases gotv.count - ri {
                 drop list_push(@vals, gotv[ri]);
                 ri = ri + 1i64;
             }
-            at = stop - 1i64;
-            continue;
+            relay trunc_to(produced, 0i64);
+            relay trunc_to(produced_ty, 0i64);
+            ri = 0i64;
+            while (ri < sig.rets) decreases sig.rets - ri {
+                drop list_push(produced, vals[vals.count - sig.rets + ri]);
+                drop list_push(produced_ty, m.ret_ty[m.ret_at[ty] + ri]);
+                ri = ri + 1i64;
+            }
+            if (sig.rets > 0i64) { pass vals[vals.count - sig.rets]; }
+            pass 0i64;
         }
         if (op == 2u8 || op == 3u8 || op == 4u8) {
             at = relay block_step(m, op, @at, stop, @vals, @lkind, @lpc, @lheight, @larity, @lparams, @lcatch, @ldel, @lend, @ltag, @lpay, @lpayn);
@@ -4714,7 +4783,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
         }
         if (op == 253u8) {
             if (m.post == 0i64) { fail BadWasm; }
-            List<int64>:simd_vals = relay simd_step(m, @at, move(vals), vlo, vhi, linked, inst, mem, mems, mem_owner);
+            List<int64>:simd_vals = relay simd_step(m, @at, move(vals), vlo, vhi, linked, inst, mem, mems, mem_owner, lim);
             vals = move(simd_vals);
             continue;
         }
@@ -6002,7 +6071,7 @@ func:eval_const = int64(Module->:m, int64:at, int64:stop, List<int64>->:gvals, L
                                             hi = hi | ((piece => int64) << (vk * 8i64));
                                             vk = vk + 1i64;
                                         }
-                                        drop list_push(cvals, relay vec_push(vlo, vhi, lo, hi));
+                                        drop list_push(cvals, relay vec_push(vlo, vhi, lo, hi, lim));
                                     } else { fail BadWasm; }
                                 }
                             }
@@ -6265,7 +6334,7 @@ func:check_module = NIL(Module->:m) {
 
 // A v128 global's initialiser under --post (where decode keeps the expression, not the value):
 // `v128.const` or `global.get` of an earlier v128 global. Pushes the value and passes its v128 slot.
-func:v128_const = int64(Module->:m, int64:at, int64:stop, List<int64>->:gvals, List<int64>->:vlo, List<int64>->:vhi) {
+func:v128_const = int64(Module->:m, int64:at, int64:stop, List<int64>->:gvals, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:lim) {
     if (at >= stop) { fail BadWasm; }
     uint8:op = relay byte_at(m.bytes, at);
     at = at + 1i64;
@@ -6274,7 +6343,7 @@ func:v128_const = int64(Module->:m, int64:at, int64:stop, List<int64>->:gvals, L
         if (gi >= gvals.count) { fail BadWasm; }
         int64:src = (<-gvals)[gi];
         if (src < 0i64 || src >= vlo.count || src >= vhi.count) { fail BadWasm; }
-        pass relay vec_push(vlo, vhi, (<-vlo)[src], (<-vhi)[src]);
+        pass relay vec_push(vlo, vhi, (<-vlo)[src], (<-vhi)[src], lim);
     }
     if (op != 253u8) { fail BadWasm; }
     int64:sub = relay read_u32(m.bytes, @at);
@@ -6295,7 +6364,7 @@ func:v128_const = int64(Module->:m, int64:at, int64:stop, List<int64>->:gvals, L
         hi = hi | ((piece => int64) << (k * 8i64));
         k = k + 1i64;
     }
-    pass relay vec_push(vlo, vhi, lo, hi);
+    pass relay vec_push(vlo, vhi, lo, hi, lim);
 };
 
 // V16: an active segment's offset that reads an imported global uses the
@@ -6307,6 +6376,10 @@ func:seg_off = int64(int64:off, int64:gi, List<int64>->:gvals) {
 };
 
 func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:heap, List<int64>->:hdata, List<int64>->:lim) {
+    // Instantiation is a fresh top-level action (E-3, finding 3): it gets
+    // the whole step budget, in every mode — a store that spent its steps
+    // on an earlier call must not inherit the debt at the next load.
+    relay fresh_steps(lim);
     if (m.link_bad != 0i64) { fail BadWasm; }
     // V74: a table import from any module but spectest has no supplier here
     // (only --store links modules, and only a --share guest borrows the host's
@@ -7352,6 +7425,9 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 drop list_push(@out, "bad");
                 continue;
             }
+            // A load is an instantiation (E-3, finding 3): it starts with
+            // the whole step budget, not what an earlier call left over.
+            relay fresh_steps(lim);
             int64:slot = mods.count;
             int64:saved_link = link_slot.count;
             int64:saved_g = gown.count;
@@ -7797,6 +7873,7 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
             // start-trap path below already behaves. Only the verdict
             // differs, and the start function does not run.
             int64:trapped = seg_trap;
+            int64:startex = 0i64;
             if (trapped == 0i64 && mods[slot].has_start != 0i64) {
                 List<int64>:none = raw list_init::<int64>(1i64);
                 List<uint8>:dummy_mem = raw list_init::<uint8>(1i64);
@@ -7806,12 +7883,20 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                 List<int64>:sink_tys = raw list_init::<int64>(1i64);
                 relay fresh_steps(lim);
                 Result<int64>:started = run_func(@(mods[slot]), mods[slot].start_fn, @none, 0i64, @dummy_mem, @dummy_g, @dummy_tab, @(mods[slot]), @(mods[slot]), 1i64, slot, @mods, @mems, @gbank, @tbanks, @link_slot, @link_fn, @link_base, @gown, @gidx, @gbase, @mem_owner, @tab_owner, @mem_cap, @local_drops, @drop_banks, 0i64, @sink_vals, @sink_tys, @vlo, @vhi, @heap, @hdata, lim, @tag_bank, @ex_flag, @ex_id, @ex_vals);
-                if (started.is_error || ex_flag[0i64] != 0i64) { trapped = 1i64; }
+                if (started.is_error) {
+                    if (started.err == Exhaust) { startex = 1i64; }
+                    else { trapped = 1i64; }
+                }
+                if (ex_flag[0i64] != 0i64) { trapped = 1i64; }
             }
             if (keep == 0i64) {
-                if (trapped != 0i64) { drop list_push(@out, "trap"); }
-                else { drop list_push(@out, "ok"); }
+                if (startex != 0i64) { drop list_push(@out, "exhaust"); }
+                else {
+                    if (trapped != 0i64) { drop list_push(@out, "trap"); }
+                    else { drop list_push(@out, "ok"); }
+                }
             } else {
+                if (startex != 0i64) { fail Exhaust; }
                 if (trapped != 0i64) { fail Trap; }
             }
             continue;
