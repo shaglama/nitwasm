@@ -1,0 +1,1 @@
+(module (func $$ (result i32) (i32.const 1)) (func $a$ (result i32) (i32.const 2)) (func $1 (result i32) (i32.const 3)) (func (export "f") (result i32) (call $1)))

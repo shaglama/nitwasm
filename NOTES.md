@@ -175,3 +175,15 @@ No trap or refusal disagreed with the reference.
 A step budget of 1000000 stops a runaway loop. The suite loops finish well inside that budget.
 
 Compiler refusals during the build were stated rules: `limit` cannot name a binding, a 64-bit literal cannot spell 2^63, a `never fails` float helper is called with `raw`, and `failsafe` must name `CastRange` once a float-to-integer cast can raise it. None of those was a compiler bug. The port uses no `wild`. Bit patterns are built from the float value. A NaN result of an arithmetic op is stored as one quiet NaN. min, max, ceil, floor, nearest, and trunc return the operand bits when that operand is already a NaN.
+
+## Correction (2026-12-14, package R)
+
+This file is the build log as it was written, turn by turn; the
+statements in it are the state of the port at that turn, not
+today. Where the log and the current documents disagree, the
+current documents govern. In particular, the suite sources are
+recorded: `tools/mksuites.sh` rebuilds every suite from the pins
+in `tools/SUITES.md`, and the README's test table is the current
+record. Feature state (tail calls run; the text reader's subset;
+the costs and limits) is stated in README.md as of the December
+2026 fix round.

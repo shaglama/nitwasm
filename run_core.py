@@ -282,9 +282,11 @@ def run_store_file(name, commands):
             continue
         failed += 1
         notes.append(f"line {cmd['line']} unhandled {kind}")
-    script = Path("/tmp/wasm-store-script.txt")
-    script.write_text("\n".join(lines) + "\n")
+    with tempfile.NamedTemporaryFile("w", delete=False) as handle:
+        handle.write("\n".join(lines) + "\n")
+        script = Path(handle.name)
     proc = subprocess.run(wasm_cmd("--store", str(script)), capture_output=True, text=True)
+    script.unlink(missing_ok=True)
     out = proc.stdout.splitlines()
     if proc.returncode != 0 or len(out) != len(checks):
         failed += len(checks)
@@ -376,14 +378,16 @@ def run_file(name):
                     "call-8",
                     "call-9",
                 ]
-                script = Path("/tmp/wasm-share-script.txt")
-                script.write_text("\n".join(share) + "\n")
+                with tempfile.NamedTemporaryFile("w", delete=False) as handle:
+                    handle.write("\n".join(share) + "\n")
+                    script = Path(handle.name)
                 proc = subprocess.run(
                     wasm_cmd("--share", str(pair_host), str(script)),
                     capture_output=True,
                     text=True,
                 )
                 expect = ["trap", "i32 65", "i32 66", "i32 67", "i32 68", "i32 66", "i32 67", "i32 69", "i32 70"]
+                script.unlink(missing_ok=True)
                 got = proc.stdout.splitlines()
                 if proc.returncode == 0 and got == expect:
                     passed += 9

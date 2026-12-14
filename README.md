@@ -14,8 +14,11 @@ nitwasm decodes, validates and runs WebAssembly binary modules, and reads a subs
 | `--post` | 1.0 plus sign-extension, saturating float-to-int, bulk memory and tables, multi-value, `funcref`/`externref`, SIMD (`v128`), the **legacy** exception proposal (`try`/`catch`/`delegate`/`rethrow`) and GC |
 
 **Not yet:**
-- Wasm 3.0's `try_table`/`exnref` exceptions, tail calls, memory64, multi-memory, typed function references, relaxed SIMD and threads.
-- The text parser doesn't read imports, float literals, a named export index, or SIMD, exception or GC syntax.
+- Wasm 3.0's `try_table`/`exnref` exceptions, memory64, multi-memory, typed function references, relaxed SIMD and threads.
+
+Tail calls (`return_call`, `return_call_indirect`, `return_call_ref`) run under `--post`. Each takes a frame, like an ordinary call, so tail recursion is bounded by the same 200-call depth limit and ends as exhausted past it.
+
+**The text reader's subset.** The text reader refuses some valid text forms; the binary reader accepts every one of them. Refused: imports; float literals and the float operator spellings, including the saturating-truncation operators (140 refusals in a 322-case grammar sweep); SIMD, exception and GC syntax; an `i64` constant above 2^63−1 written as an unsigned number, decimal or hex (`9223372036854775808`, `18446744073709551615` and `0xffffffffffffffff` are all refused; `9223372036854775807` and `-1` run); the string escapes `\"`, `\\`, `\r` and `\u{…}`; a module identifier after `(module`; a call to a function defined later in the file; a named type; `call_indirect` naming its table; a label on `end`; a folded `br_table`; a block that names a type index (under `--post`); control nesting deeper than 64; flat (unparenthesised) global fields, and a memory written with flat fields in some positions; `offset=` on an element segment; data split across several strings; a local of reference type (under `--post`); `data.drop` and `memory.init` in text (under `--post`); and an export naming its index instead of a name.
 
 ## Test results so far
 
@@ -35,12 +38,12 @@ The wg-2.0 table, element, linking and import files (spec tag `wg-2.0`, `--post`
 | File | Passed | Failed |
 |---|---:|---:|
 | table_size, table_grow, table_fill, table_copy | 1,805 | 0 |
-| table_init | 743 | 1 |
-| elem | 59 | 5 |
+| table_init | 744 | 0 |
+| elem | 64 | 0 |
 | linking | 102 | 0 |
-| imports | 125 | 0 |
+| imports | 16 | 109 |
 
-The six failures are listed in [Known issues](#known-issues).
+Every row of this table was re-measured on 2026-12-14, on a build of the current source. The `imports` row is different: that file imports the `spectest` table twice, and `--store` refuses the second import (before it was refused, the second import silently shared the first table and gave a wrong answer). The run still exits 0, but it prints 110 lines for the harness's 109 checks, so the harness scores later commands against lines that no longer match them: 16 pass and 109 fail under its line order, all from the one refusal.
 
 6,000 randomly corrupted modules gave no crash, hang or internal error: every run ended as ran, refused, trapped or exhausted.
 
@@ -53,10 +56,11 @@ The six failures are listed in [Known issues](#known-issues).
 - **Call depth is a fixed count (200 calls), not tied to stack use.** A deeper recursion ends as "exhausted" (exit 7).
 - **`memory.grow` commits the memory at once,** up to the memory budget (`--memory`, 1 GiB by default). A grow past the budget returns -1.
 - **GC objects are never freed** while a module runs.
-- **`table.init` from a segment dropped at instantiation doesn't trap** (spec `table_init` line 453, `elem` line 350).
-- **The item expressions of expression-form element segments aren't type-checked** against the table's element type (spec `elem` lines 495, 511 and 519).
-- **A `funcref` read from an imported global loses its owner** when an element segment stores it (spec `elem` line 692).
 - The text parser reads only the subset described above.
+- **Segment order under a trap follows the spec text, not V8.** Segments instantiated before a trap stay applied, and drops happen in the spec's order; V8 drops every segment when instantiation traps.
+- **Costs that grow faster than the work:** loading modules under `--store` is quadratic in the number of loads (10,000 loads take about 0.9 s; 100,000 about 34 s). A `ref.cast` between types in one 100,000-type rec group takes over 25 s at a 1,000,000-step budget, and a `call_indirect` across instances whose modules declare 100,000-type groups takes over 60 s at 100,000 steps. Both finish; neither is charged in proportion to the rest.
+- **A v128 local's 16 bytes are charged against the memory budget and not refunded** when the call returns.
+- **A `--steps` budget below a module's constant (instantiation) work ends a `--store` run before it prints,** so the output of commands that already ran is lost. The same holds for a refused script argument: the whole script fails, and no line of its output is printed.
 
 ## Build
 
@@ -69,11 +73,13 @@ ld.lld-20 -static -o wasm wasm.o npkrt.o
 ./wasm [--wasm1|--post] [--steps N] [--memory BYTES] module.wasm export_name
 ```
 
-`--steps` limits the instructions each call may run (default 1,000,000,000), and `--memory` limits the store's memory (default 1 GiB).
+`--steps` limits the instructions each call may run (default 1,000,000,000), and `--memory` limits the store's memory (default 1 GiB). `--` ends option parsing, so an operand that looks like an option can be passed after it; an unrecognised `--x` before `--` is read as a file name, not refused as an unknown option.
 
-`./wasm --post --share host.wasm script` runs a host with up to two guests that share the host's table 0 (script lines: `share guest.wasm` links a guest, any other word calls the host's export of that name; results print as `--store` prints them (a funcref's number is internal and differs between the two modes), or `void`, `trap` or `exhaust`). `--share` only models a guest whose one table is the host's table 0, so it refuses at link time (`bad wasm`, exit 4) a host without exactly one table; a guest whose tables are anything but one import of the host's table (no import, a table of its own, a second import or a `spectest` table); a guest with its own globals, memory, tags or start function; a guest whose active or passive element segment has an item kept as an expression (anything but a lone `ref.func` or `ref.null` whose type matches the segment's by index; a declarative segment may keep them, since it is never read); a guest table import whose element type differs from the host table's; and, when the host exports its table, an import whose field name is not one of the names it exports the table under. A spec engine would link some of these; `--share` refuses them rather than run them on the host's state.
+`./wasm --post --share host.wasm script` runs a host with up to two guests that share the host's table 0 (script lines: `share guest.wasm` links a guest, any other word calls the host's export of that name; results print as `--store` prints them (a funcref's number is internal and differs between the two modes), or `void`, `trap` or `exhaust`). `--share` only models a guest whose one table is the host's table 0, so it refuses at link time (`bad wasm`, exit 4) a host without exactly one table; a guest whose tables are anything but one import of the host's table (no import, a table of its own, a second import or a `spectest` table); a guest with its own globals, memory, tags or start function; a guest whose active or passive element segment has an item kept as an expression (anything but a lone `ref.func` or `ref.null` whose type matches the segment's by index; a declarative segment may keep them, since it is never read); a guest table import whose element type differs from the host table's; and, when the host exports its table, an import whose field name is not one of the names it exports the table under. A spec engine would link some of these; `--share` refuses them rather than run them on the host's state. A third `share` line is refused even if it would not be used. A guest's segments are applied when it is shared; sharing a second guest does not apply the first guest's segments again. A guest's passive element items are refused at link time, not evaluated at each use. Results print as each call runs, and a line printed before an error exit is kept.
 
-The exit codes are 0 (ran), 2 (usage), 3 (the file can't be read), 4 (refused), 6 (trap), 7 (exhausted: the step budget, the memory budget or the call depth) and 9 (an internal error, which is always a bug).
+Script arguments (`--script`, and `--store`'s invoke lines) are checked against the parameter's type before the call. An i32 or f32 argument takes a value in [-2^31, 2^32) and is stored as its low 32 bits; an i64 or f64 argument takes a value in [-2^63, 2^64), stored as written; `null` is accepted only for a nullable reference parameter; a host integer for a reference parameter is accepted only for `anyref` and `externref`, and only in [0, 2^61); each lane of a v128 argument takes 0–255. Anything else is refused (exit 4). Under `--store`, a `spectest` table import is a fresh table for each importing module, and a module that imports the spectest table twice is refused. Scripts accept CR, LF and CRLF line endings, and a lone CR separates commands; a CR inside a file path or a registered name ends the name there, so such a name cannot be addressed from a script.
+
+The exit codes are 0 (ran), 2 (usage), 3 (the file can't be read), 4 (refused), 6 (trap), 7 (exhausted: the step budget, the memory budget or the call depth) and 9 (an internal error, which is always a bug). No other code comes from the interpreter's own logic. If the interpreter itself faults at runtime — an unchecked error inside the interpreter, not in the module — the process exits with a code from 90 to 104 naming the fault (94 is the host heap running out of memory). Each of those is a bug; the 6,000-module fuzz produced none.
 
 ## Credits
 
