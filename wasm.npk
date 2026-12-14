@@ -251,6 +251,12 @@ func:main = int32(cstring[]:argv) {
             string:script = move(script_got.value);
             Result<List<string>>:ran_store = run_store(script, mvp, @lim);
             if (ran_store.is_error) {
+                if (ran_store.err == E9) {
+                    nio_line(@err, "internal error") ?| NIL;
+                    nio_end(@out) ?| NIL;
+                    nio_end(@err) ?| NIL;
+                    exit 9i32;
+                }
                 if (ran_store.err == Exhaust) { exit say_exhausted(@out, @err, @lim) ?! E9; }
                 if (ran_store.err == Trap) {
                     nio_line(@out, "trap") ?| NIL;
@@ -332,6 +338,12 @@ func:main = int32(cstring[]:argv) {
             List<int64>:shdata = raw list_init::<int64>(4i64);
             Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab, @sdrops, @svlo, @svhi, @sheap, @shdata, @lim);
             if (opened.is_error) {
+                if (opened.err == E9) {
+                    nio_line(@err, "internal error") ?| NIL;
+                    nio_end(@out) ?| NIL;
+                    nio_end(@err) ?| NIL;
+                    exit 9i32;
+                }
                 if (opened.err == Exhaust) { exit say_exhausted(@out, @err, @lim) ?! E9; }
                 if (opened.err == Trap) {
                     nio_line(@out, "trap") ?| NIL;
@@ -383,6 +395,11 @@ func:main = int32(cstring[]:argv) {
                     Module:guest = move(guest_decoded.value);
                     Result<NIL>:applied = apply_guest(@host, @guest, owner, @stab, @gdrops);
                     if (applied.is_error) {
+                        if (applied.err == E9) {
+                            nio_line(@err, "internal error") ?| NIL;
+                            nio_end(@err) ?| NIL;
+                            exit 9i32;
+                        }
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;
                         exit 4i32;
@@ -392,6 +409,11 @@ func:main = int32(cstring[]:argv) {
                 } else {
                     Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops, @gdrops, @svlo, @svhi, @sheap, @shdata, @lim);
                     if (called.is_error) {
+                        if (called.err == E9) {
+                            nio_line(@err, "internal error") ?| NIL;
+                            nio_end(@err) ?| NIL;
+                            exit 9i32;
+                        }
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;
                         exit 4i32;
@@ -455,6 +477,12 @@ func:main = int32(cstring[]:argv) {
         Module:script_mod = move(decoded_script.value);
         Result<List<CallOut>>:ran_script = run_script(@script_mod, script, @lim);
         if (ran_script.is_error) {
+            if (ran_script.err == E9) {
+                nio_line(@err, "internal error") ?| NIL;
+                nio_end(@out) ?| NIL;
+                nio_end(@err) ?| NIL;
+                exit 9i32;
+            }
             if (ran_script.err == Trap) {
                 nio_line(@out, "trap") ?| NIL;
                 nio_end(@out) ?| NIL;
@@ -522,6 +550,12 @@ func:main = int32(cstring[]:argv) {
     Module:module = move(decoded.value);
     Result<int64>:ran = run_export(@module, name, @lim);
     if (ran.is_error) {
+        if (ran.err == E9) {
+            nio_line(@err, "internal error") ?| NIL;
+            nio_end(@out) ?| NIL;
+            nio_end(@err) ?| NIL;
+            exit 9i32;
+        }
         if (ran.err == Exhaust) { exit say_exhausted(@out, @err, @lim) ?! E9; }
         if (ran.err == Trap) {
             nio_line(@out, "trap") ?| NIL;

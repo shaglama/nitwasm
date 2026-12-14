@@ -35,6 +35,7 @@ pub struct:Module = {
     int64:table_max;
     int64:table_has_max;
     List<int64>:table_elem;
+    int64:elem_store;
     List<int64>:table_spectest;
     List<int64>:table_lo;
     List<int64>:table_hi;
@@ -789,6 +790,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
     int64:data_count = 0i64 - 1i64;
     int64:seen_data_count = 0i64;
     int64:has_table = 0i64;
+    int64:spec_table = 0i64;
     int64:table_min = 0i64;
     int64:table_max = 0i64;
     int64:table_has_max = 0i64;
@@ -965,6 +967,14 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                     imax = relay read_u32(data, @at);
                                     if (imax < imin) { fail BadWasm; }
                                     ihas = 1i64;
+                                }
+                                // The spectest host has ONE table: a second
+                                // import of it would silently become a second
+                                // table here, so the module is refused (E-6,
+                                // finding 5).
+                                if (known != 0i64 && raw same_text(field, "table")) {
+                                    if (spec_table != 0i64) { fail BadWasm; }
+                                    spec_table = 1i64;
                                 }
                                 import_table = import_table + 1i64;
                                 has_table = 1i64;
@@ -1596,6 +1606,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
         table_max: table_max,
         table_has_max: table_has_max,
         table_elem: move(table_elem),
+        elem_store: 0i64 - 1i64,
         table_spectest: move(table_spectest),
         table_lo: move(table_lo),
         table_hi: move(table_hi),
