@@ -740,7 +740,7 @@ func:fn_declared = int64(Module->:m, int64:fi) {
     }
     i = 0i64;
     while (i < m.elem_idx.count) decreases m.elem_idx.count - i {
-        if (m.elem_idx[i] == fi) { pass 1i64; }
+        if (m.elem_idx[i] == fi && (i >= m.elem_expr_len.count || m.elem_expr_len[i] == 0i64)) { pass 1i64; }
         if (i < m.elem_expr_len.count && m.elem_expr_len[i] > 0i64) {
             if (relay expr_refs(m, m.elem_expr_at[i], m.elem_expr_at[i] + m.elem_expr_len[i], fi) != 0i64) { pass 1i64; }
         }
@@ -3358,7 +3358,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             if (sub == 9i64) {
                 int64:seg = relay read_u32(m.bytes, @at);
                 if (seg >= m.data_drop.count) { fail BadWasm; }
-                if (linked == 0i64) { (<-drops)[seg] = 1i64; }
+                if (linked == 0i64) { if (seg < (<-drops).count) { (<-drops)[seg] = 1i64; } }
                 else {
                     List<int64>->:bank = @((<-drop_banks)[slot]);
                     (<-bank)[seg] = 1i64;
@@ -3478,7 +3478,7 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
                 int64:src_n = m.elem_n[seg];
                 int64:slot_drop = m.data_n.count + seg;
                 int64:dropped = 0i64;
-                if (linked == 0i64) { dropped = (<-drops)[slot_drop]; }
+                if (linked == 0i64) { if (slot_drop < (<-drops).count) { dropped = (<-drops)[slot_drop]; } }
                 else { dropped = (<-drop_banks)[slot][slot_drop]; }
                 if (dropped != 0i64) { src_n = 0i64; }
                 if (mid + n > src_n || dst + n > have) { fail Trap; }
