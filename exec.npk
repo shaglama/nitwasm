@@ -6882,9 +6882,17 @@ pub func:apply_guest = NIL(Module->:host, Module->:guest, int64:owner, List<int6
     // type matches only by equivalence) would need the guest's constant
     // evaluation on the shared heap; --share refuses it at link time, before
     // anything is written into the host's table.
+    // Package S-3 (S-2 review, note 3): the same for a passive segment. The
+    // spec evaluates its items once, at instantiation, but a guest never gets
+    // fill_elems, so table.init, array.new_elem and array.init_elem evaluated
+    // them again at each use: every array.new_elem made new objects, where V8
+    // shares one (case c1 e2, c6). Only a declarative segment (never read) may
+    // keep expression items.
     int64:xs = 0i64;
     while (xs < guest.elem_off.count) decreases guest.elem_off.count - xs {
-        if (guest.elem_off[xs] >= 0i64) {
+        int64:xdecl = 0i64;
+        if (xs < guest.elem_drop.count && guest.elem_drop[xs] != 0i64 && guest.elem_off[xs] < 0i64) { xdecl = 1i64; }
+        if (xdecl == 0i64) {
             int64:xk = 0i64;
             while (xk < guest.elem_n[xs]) decreases guest.elem_n[xs] - xk {
                 int64:xslot = guest.elem_at[xs] + xk;
