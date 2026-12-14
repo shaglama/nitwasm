@@ -256,7 +256,7 @@ pub func:is_val_mode = int64(int64:vt, int64:mvp) never fails {
 
 pub func:is_ref_ty = int64(int64:vt) never fails {
     if (vt == 112i64 || vt == 111i64) { pass 1i64; }
-    if (vt >= 200i64 && vt <= 206i64) { pass 1i64; }
+    if (vt >= 200i64 && vt <= 209i64) { pass 1i64; }
     if (vt >= 106i64 && vt <= 110i64) { pass 1i64; }
     if (vt >= 113i64 && vt <= 115i64) { pass 1i64; }
     if (vt >= 1099511627776i64) { pass 1i64; }
@@ -265,7 +265,7 @@ pub func:is_ref_ty = int64(int64:vt) never fails {
 
 pub func:is_gc_val = int64(int64:vt) never fails {
     if (vt >= 1099511627776i64) { pass 1i64; }
-    if (vt >= 200i64 && vt <= 206i64) { pass 1i64; }
+    if (vt >= 200i64 && vt <= 209i64) { pass 1i64; }
     if (vt == 110i64 || vt == 109i64 || vt == 108i64 || vt == 107i64 || vt == 106i64) { pass 1i64; }
     if (vt == 113i64 || vt == 114i64 || vt == 115i64 || vt == 112i64 || vt == 111i64) { pass 1i64; }
     pass 0i64;
@@ -310,7 +310,7 @@ func:pack_ref = int64(int64:nullable, int64:heap) never fails {
         if (nullable != 0i64) { packed = packed + 549755813888i64; }
         pass packed;
     }
-    if (nullable != 0i64 || heap == 0i64 - 15i64 || heap == 0i64 - 14i64 || heap == 0i64 - 13i64) {
+    if (nullable != 0i64) {
         if (heap == 0i64 - 16i64) { pass 112i64; }
         if (heap == 0i64 - 17i64) { pass 111i64; }
         if (heap == 0i64 - 18i64) { pass 110i64; }
@@ -330,6 +330,9 @@ func:pack_ref = int64(int64:nullable, int64:heap) never fails {
         if (heap == 0i64 - 20i64) { pass 204i64; }
         if (heap == 0i64 - 21i64) { pass 205i64; }
         if (heap == 0i64 - 22i64) { pass 206i64; }
+        if (heap == 0i64 - 15i64) { pass 207i64; }
+        if (heap == 0i64 - 14i64) { pass 208i64; }
+        if (heap == 0i64 - 13i64) { pass 209i64; }
     }
     pass 0i64;
 };
@@ -348,31 +351,40 @@ func:dec_type_sub = int64(int64:got, int64:want, List<int64>->:type_super) never
     pass 0i64;
 };
 
-func:dec_heap_sub = int64(int64:got, int64:want, List<int64>->:type_kind, List<int64>->:type_super) never fails {
-    if (got == want) { pass 1i64; }
-    if (want == 110i64) {
-        if (got == 109i64 || got == 108i64 || got == 107i64 || got == 106i64 || got == 113i64) { pass 1i64; }
-        if (got >= 0i64 && got < (<-type_kind).count && ((<-type_kind)[got] == 1i64 || (<-type_kind)[got] == 2i64)) { pass 1i64; }
+func:dec_heap_sub = int64(int64:gotvt, int64:wantvt, List<int64>->:type_kind, List<int64>->:type_super) never fails {
+    int64:got = raw dec_ref_heap(gotvt);
+    int64:want = raw dec_ref_heap(wantvt);
+    int64:cgot = 0i64;
+    if (gotvt >= 1099511627776i64) { cgot = 1i64; }
+    int64:cwant = 0i64;
+    if (wantvt >= 1099511627776i64) { cwant = 1i64; }
+    if (got == want && cgot == cwant) { pass 1i64; }
+    if (cwant == 0i64 && want == 110i64) {
+        if (cgot == 0i64 && (got == 109i64 || got == 108i64 || got == 107i64 || got == 106i64 || got == 113i64)) { pass 1i64; }
+        if (cgot != 0i64 && got >= 0i64 && got < (<-type_kind).count && ((<-type_kind)[got] == 1i64 || (<-type_kind)[got] == 2i64)) { pass 1i64; }
     }
-    if (want == 109i64) {
-        if (got == 108i64 || got == 107i64 || got == 106i64 || got == 113i64) { pass 1i64; }
-        if (got >= 0i64 && got < (<-type_kind).count && ((<-type_kind)[got] == 1i64 || (<-type_kind)[got] == 2i64)) { pass 1i64; }
+    if (cwant == 0i64 && want == 109i64) {
+        if (cgot == 0i64 && (got == 108i64 || got == 107i64 || got == 106i64 || got == 113i64)) { pass 1i64; }
+        if (cgot != 0i64 && got >= 0i64 && got < (<-type_kind).count && ((<-type_kind)[got] == 1i64 || (<-type_kind)[got] == 2i64)) { pass 1i64; }
     }
-    if (want == 107i64 && got >= 0i64 && got < (<-type_kind).count && (<-type_kind)[got] == 1i64) { pass 1i64; }
-    if (want == 106i64 && got >= 0i64 && got < (<-type_kind).count && (<-type_kind)[got] == 2i64) { pass 1i64; }
-    if (want == 112i64 && got == 115i64) { pass 1i64; }
-    if (want == 111i64 && got == 114i64) { pass 1i64; }
-    if (want == 112i64 && got >= 0i64 && got < (<-type_kind).count && (<-type_kind)[got] == 0i64) { pass 1i64; }
-    if (got == 115i64 && want >= 0i64 && want < (<-type_kind).count && (<-type_kind)[want] == 0i64) { pass 1i64; }
-    if (got >= 0i64 && got < (<-type_kind).count && want >= 0i64 && want < (<-type_kind).count) {
+    if (cwant == 0i64 && want == 107i64 && cgot != 0i64 && got >= 0i64 && got < (<-type_kind).count && (<-type_kind)[got] == 1i64) { pass 1i64; }
+    if (cwant == 0i64 && want == 106i64 && cgot != 0i64 && got >= 0i64 && got < (<-type_kind).count && (<-type_kind)[got] == 2i64) { pass 1i64; }
+    if (cwant == 0i64 && want == 112i64 && cgot == 0i64 && got == 115i64) { pass 1i64; }
+    if (cwant == 0i64 && want == 111i64 && cgot == 0i64 && got == 114i64) { pass 1i64; }
+    if (cwant == 0i64 && want == 112i64 && cgot != 0i64 && got >= 0i64 && got < (<-type_kind).count && (<-type_kind)[got] == 0i64) { pass 1i64; }
+    if (cgot == 0i64 && got == 115i64 && cwant != 0i64 && want >= 0i64 && want < (<-type_kind).count && (<-type_kind)[want] == 0i64) { pass 1i64; }
+    if (cgot != 0i64 && cwant != 0i64) {
         pass raw dec_type_sub(got, want, type_super);
     }
-    if (got == 113i64 && (want == 106i64 || want == 107i64 || want == 108i64 || want == 109i64 || want == 110i64)) { pass 1i64; }
-    if (got == 113i64 && want >= 0i64 && want < (<-type_kind).count && ((<-type_kind)[want] == 1i64 || (<-type_kind)[want] == 2i64)) { pass 1i64; }
+    if (cgot == 0i64 && got == 113i64 && cwant == 0i64 && (want == 106i64 || want == 107i64 || want == 108i64 || want == 109i64 || want == 110i64)) { pass 1i64; }
+    if (cgot == 0i64 && got == 113i64 && cwant != 0i64 && want >= 0i64 && want < (<-type_kind).count && ((<-type_kind)[want] == 1i64 || (<-type_kind)[want] == 2i64)) { pass 1i64; }
     pass 0i64;
 };
 
 func:dec_ref_heap = int64(int64:vt) never fails {
+    if (vt == 207i64) { pass 113i64; }
+    if (vt == 208i64) { pass 114i64; }
+    if (vt == 209i64) { pass 115i64; }
     if (vt >= 200i64 && vt <= 206i64) { pass 312i64 - vt; }
     if (vt < 1099511627776i64) { pass vt; }
     int64:idx = vt - 1099511627776i64;
@@ -381,7 +393,7 @@ func:dec_ref_heap = int64(int64:vt) never fails {
 };
 
 func:dec_ref_nullable = int64(int64:vt) never fails {
-    if (vt >= 200i64 && vt <= 206i64) { pass 0i64; }
+    if (vt >= 200i64 && vt <= 209i64) { pass 0i64; }
     if (vt >= 1099511627776i64) {
         if (vt >= 1649267441664i64) { pass 1i64; }
         pass 0i64;
@@ -393,7 +405,7 @@ func:ref_fits_dec = int64(int64:got, int64:want, List<int64>->:type_kind, List<i
     if (got == want) { pass 1i64; }
     if (raw is_ref_ty(got) == 0i64 || raw is_ref_ty(want) == 0i64) { pass 0i64; }
     if (raw dec_ref_nullable(got) != 0i64 && raw dec_ref_nullable(want) == 0i64) { pass 0i64; }
-    pass raw dec_heap_sub(raw dec_ref_heap(got), raw dec_ref_heap(want), type_kind, type_super);
+    pass raw dec_heap_sub(got, want, type_kind, type_super);
 };
 
 pub func:read_val = int64(string:data, int64->:at, int64:mvp, int64:type_count) {
