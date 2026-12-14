@@ -1765,7 +1765,7 @@ func:table_grow_at = NIL(Module->:m, int64:tb, int64:delta, int64:initv, int64:l
     if (linked != 0i64) {
         int64:bk = relay tab_bank(tbanks, tab_owner, inst, tb);
         List<int64>->:bank = @((<-tbanks)[bk]);
-        int64:tagged = raw own_tag(linked, inst, initv);
+        int64:tagged = raw own_tag(m, tb, linked, inst, initv);
         int64:g0 = 0i64;
         while (g0 < delta) decreases delta - g0 {
             drop list_push(bank, tagged);
@@ -1880,8 +1880,12 @@ func:tab_read = int64(Module->:m, int64:tb, int64:linked, int64:inst, List<int64
 // tagged with that instance before it goes into a table: by table.set,
 // table.fill, table.grow, table.init and a table's initialiser expression.
 // Null, already tagged and non-function references are left as they are.
-func:own_tag = int64(int64:linked, int64:inst, int64:value) never fails {
+func:own_tag = int64(Module->:m, int64:tb, int64:linked, int64:inst, int64:value) never fails {
     if (linked == 0i64 || raw is_func_ref(value) == 0i64) { pass value; }
+    // Only a table in the func hierarchy holds funcrefs: an externref with the
+    // same bits must be stored as it is (A2-fix-2 item D).
+    if (tb < 0i64 || tb >= m.table_elem.count) { pass value; }
+    if (raw func_table(m, m.table_elem[tb]) == 0i64) { pass value; }
     int64:rawv = raw func_raw(value);
     if (rawv >= 1048576i64) { pass value; }
     pass raw func_ref(((inst + 1i64) * 1048576i64) + rawv);
@@ -1892,7 +1896,7 @@ func:tab_write = NIL(Module->:m, int64:tb, int64:linked, int64:inst, List<int64>
         int64:bk = relay tab_bank(tbanks, tab_owner, inst, tb);
         List<int64>->:bank = @((<-tbanks)[bk]);
         if (i < 0i64 || i >= (<-bank).count) { fail BadWasm; }
-        (<-bank)[i] = raw own_tag(linked, inst, value);
+        (<-bank)[i] = raw own_tag(m, tb, linked, inst, value);
         pass NIL;
     }
     int64:at = (relay table_base_of(m, lim, inst, tb)) + i;
@@ -2471,9 +2475,9 @@ func:block_step = int64(Module->:m, uint8:op, int64->:at, int64:stop, List<int64
     pass <-at;
 };
 
-func:tail_prep = int64(Module->:m, uint8:op, int64->:at, int64:linked, int64:inst, Module->:guest1, Module->:guest2, List<Module>->:mods, int64:slot, List<int64>->:tab, List<List<int64>>->:tbanks, List<int64>->:tab_owner, List<int64>->:vals, List<int64>->:argv, int64->:owner, int64->:dst, int64->:rets, List<int64>->:lim) {
+func:tail_prep = int64(Module->:m, uint8:op, int64->:at, int64:linked, int64:inst, Module->:hostm, Module->:guest1, Module->:guest2, List<Module>->:mods, int64:slot, List<int64>->:tab, List<List<int64>>->:tbanks, List<int64>->:tab_owner, List<int64>->:vals, List<int64>->:argv, int64->:owner, int64->:dst, int64->:rets, List<int64>->:lim) {
     if (op == 19u8) {
-        pass relay indirect_prep(m, at, linked, inst, guest1, guest2, mods, tab, tbanks, tab_owner, vals, argv, owner, dst, rets, lim);
+        pass relay indirect_prep(m, at, linked, inst, hostm, guest1, guest2, mods, tab, tbanks, tab_owner, vals, argv, owner, dst, rets, lim);
     }
     int64:callee = relay read_u32(m.bytes, at);
     if (callee >= m.funcs.count) { fail BadWasm; }
@@ -2503,7 +2507,7 @@ func:func_table = int64(Module->:m, int64:elem) never fails {
     pass 0i64;
 };
 
-func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Module->:guest1, Module->:guest2, List<Module>->:mods, List<int64>->:tab, List<List<int64>>->:tbanks, List<int64>->:tab_owner, List<int64>->:vals, List<int64>->:argv, int64->:owner, int64->:dst, int64->:rets, List<int64>->:lim) {
+func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Module->:hostm, Module->:guest1, Module->:guest2, List<Module>->:mods, List<int64>->:tab, List<List<int64>>->:tbanks, List<int64>->:tab_owner, List<int64>->:vals, List<int64>->:argv, int64->:owner, int64->:dst, int64->:rets, List<int64>->:lim) {
     int64:tidx = relay read_u32(m.bytes, at);
     int64:tbi = relay read_u32(m.bytes, at);
     if (tbi >= m.table_lo.count) { fail BadWasm; }
@@ -2553,8 +2557,8 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
     FuncType:want = m.types[tidx];
     int64:actual = 0i64;
     if ((<-owner) == 0i64) {
-        if (callee >= m.funcs.count) { fail Trap; }
-        actual = m.funcs[callee];
+        if (callee >= hostm.funcs.count) { fail Trap; }
+        actual = hostm.funcs[callee];
     }
     if ((<-owner) == 1i64) {
         if (callee >= guest1.funcs.count) { fail Trap; }
@@ -2566,16 +2570,17 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
     }
     if ((<-owner) > 2i64) { fail Trap; }
     // A2 follow-up: a guest's type index means nothing in the host, so the
-    // host's lists are read only for the host's own functions (owner 0). A
+    // host's lists are read only for the host's own functions (owner 0).
+    // A2-fix-2 (item B): owner 0 is the host (hostm), also when a guest runs. A
     // guest function whose type index is past the host's types made every
     // --share call into it exit 92 (case f1).
     FuncType:got = want;
-    if ((<-owner) == 0i64) { got = m.types[actual]; }
+    if ((<-owner) == 0i64) { got = hostm.types[actual]; }
     if ((<-owner) == 1i64) { got = guest1.types[actual]; }
     if ((<-owner) == 2i64) { got = guest2.types[actual]; }
     if (m.post != 0i64) {
         int64:subok = 0i64;
-        if ((<-owner) == 0i64) { subok = raw deft_sub(m, actual, m, tidx); }
+        if ((<-owner) == 0i64) { subok = raw deft_sub(hostm, actual, m, tidx); }
         if ((<-owner) == 1i64) { subok = raw deft_sub(guest1, actual, m, tidx); }
         if ((<-owner) == 2i64) { subok = raw deft_sub(guest2, actual, m, tidx); }
         if (subok == 0i64) { fail Trap; }
@@ -2584,7 +2589,7 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
     int64:rr2 = 0i64;
     while (m.post == 0i64 && rr2 < want.rets) decreases want.rets - rr2 {
         int64:guest_ret = 0i64;
-        if ((<-owner) == 0i64) { guest_ret = m.ret_ty[m.ret_at[actual] + rr2]; }
+        if ((<-owner) == 0i64) { guest_ret = hostm.ret_ty[hostm.ret_at[actual] + rr2]; }
         if ((<-owner) == 1i64) { guest_ret = guest1.ret_ty[guest1.ret_at[actual] + rr2]; }
         if ((<-owner) == 2i64) { guest_ret = guest2.ret_ty[guest2.ret_at[actual] + rr2]; }
         if (m.ret_ty[m.ret_at[tidx] + rr2] != guest_ret) { fail Trap; }
@@ -2592,13 +2597,13 @@ func:indirect_prep = int64(Module->:m, int64->:at, int64:linked, int64:inst, Mod
     }
     int64:basew2 = m.type_at[tidx];
     int64:baseg2 = 0i64;
-    if ((<-owner) == 0i64) { baseg2 = m.type_at[actual]; }
+    if ((<-owner) == 0i64) { baseg2 = hostm.type_at[actual]; }
     if ((<-owner) == 1i64) { baseg2 = guest1.type_at[actual]; }
     if ((<-owner) == 2i64) { baseg2 = guest2.type_at[actual]; }
     int64:p = 0i64;
     while (m.post == 0i64 && p < want.params) decreases want.params - p {
         int64:guest_ty = 0i64;
-        if ((<-owner) == 0i64) { guest_ty = m.param_ty[baseg2 + p]; }
+        if ((<-owner) == 0i64) { guest_ty = hostm.param_ty[baseg2 + p]; }
         if ((<-owner) == 1i64) { guest_ty = guest1.param_ty[baseg2 + p]; }
         if ((<-owner) == 2i64) { guest_ty = guest2.param_ty[baseg2 + p]; }
         if (m.param_ty[basew2 + p] != guest_ty) { fail Trap; }
@@ -2695,7 +2700,18 @@ func:funcref_sub = int64(List<Module>->:mods, int64:idx, int64:fi, Module->:m, i
     pass raw deft_sub(em, em.funcs[fi], m, want);
 };
 
+// Package S (review finding 6, B2 review N2): in --share the guest slots carry
+// the call layout (while guest k runs, slot k holds the host and m is guest
+// k), so cast_ok first finds the host and the two guests by the running
+// owner, and cast_real resolves owner 0 against the host, not the running
+// module.
 func:cast_ok = int64(Module->:m, List<int64>->:heap, int64:val, int64:heapty, int64:nullable, Module->:guest1, Module->:guest2, List<Module>->:mods, int64:linked, int64:self_own) never fails {
+    if (linked == 0i64 && self_own == 1i64) { pass raw cast_real(m, heap, val, heapty, nullable, guest1, m, guest2, mods, linked, self_own); }
+    if (linked == 0i64 && self_own == 2i64) { pass raw cast_real(m, heap, val, heapty, nullable, guest2, guest1, m, mods, linked, self_own); }
+    pass raw cast_real(m, heap, val, heapty, nullable, m, guest1, guest2, mods, linked, self_own);
+};
+
+func:cast_real = int64(Module->:m, List<int64>->:heap, int64:val, int64:heapty, int64:nullable, Module->:hostm, Module->:guest1, Module->:guest2, List<Module>->:mods, int64:linked, int64:self_own) never fails {
     if (val < 0i64) {
         if (nullable != 0i64) { pass 1i64; }
         pass 0i64;
@@ -2737,8 +2753,8 @@ func:cast_ok = int64(Module->:m, List<int64>->:heap, int64:val, int64:heapty, in
             pass raw deft_sub(guest2, guest2.funcs[fi], m, want - 1099511627776i64);
         }
         if (owner == 0i64) {
-            if (fi < 0i64 || fi >= m.funcs.count) { pass 0i64; }
-            pass raw deft_sub(m, m.funcs[fi], m, want - 1099511627776i64);
+            if (fi < 0i64 || fi >= hostm.funcs.count) { pass 0i64; }
+            pass raw deft_sub(hostm, hostm.funcs[fi], m, want - 1099511627776i64);
         }
         pass 0i64;
     }
@@ -2765,6 +2781,7 @@ func:cast_ok = int64(Module->:m, List<int64>->:heap, int64:val, int64:heapty, in
                         Module->:dm = @((<-mods)[oown - 1i64]);
                         pass raw deft_sub(dm, oty, m, want - 1099511627776i64);
                     }
+                    if (linked == 0i64 && oown == 0i64) { pass raw deft_sub(hostm, oty, m, want - 1099511627776i64); }
                     if (linked == 0i64 && oown == 1i64) { pass raw deft_sub(guest1, oty, m, want - 1099511627776i64); }
                     if (linked == 0i64 && oown == 2i64) { pass raw deft_sub(guest2, oty, m, want - 1099511627776i64); }
                 }
@@ -3780,16 +3797,35 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             int64:towner = 0i64;
             int64:tdst = 0i64;
             int64:tail_rets = 0i64;
-            int64:callee = relay tail_prep(m, op, @at, linked, inst, guest1, guest2, mods, slot, tab, tbanks, tab_owner, @vals, @argv, @towner, @tdst, @tail_rets, lim);
+            // Package S: the tail path uses call_indirect's layout (A2-fix-2
+            // item B). In --share an untagged entry is the host's function;
+            // while guest k runs (dsel = k), guest slot k carries the host and
+            // m is guest k. A direct return_call (op 18) stays in m with the
+            // layout it has.
+            int64:callee = 0i64;
+            if (linked != 0i64 || dsel == 0i64) { callee = relay tail_prep(m, op, @at, linked, inst, m, guest1, guest2, mods, slot, tab, tbanks, tab_owner, @vals, @argv, @towner, @tdst, @tail_rets, lim); }
+            if (linked == 0i64 && dsel == 1i64) { callee = relay tail_prep(m, op, @at, linked, inst, guest1, m, guest2, mods, slot, tab, tbanks, tab_owner, @vals, @argv, @towner, @tdst, @tail_rets, lim); }
+            if (linked == 0i64 && dsel == 2i64) { callee = relay tail_prep(m, op, @at, linked, inst, guest2, guest1, m, mods, slot, tab, tbanks, tab_owner, @vals, @argv, @towner, @tdst, @tail_rets, lim); }
             List<int64>:gotv = raw list_init::<int64>(tail_rets + 1i64);
             List<int64>:gott = raw list_init::<int64>(tail_rets + 1i64);
-            if (linked != 0i64 && towner > 0i64) {
-                Module->:em = @((<-mods)[tdst]);
-                discard(relay run_func(em, callee, @argv, depth + 1i64, mem, gvals, tab, em, em, linked, tdst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, dsel, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals));
+            if (op == 18u8) {
+                discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, dsel, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals));
             } else {
-                if (towner == 0i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, dsel, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
-                if (towner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 1i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
-                if (towner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 2i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (linked != 0i64 && towner > 0i64) {
+                    Module->:em = @((<-mods)[tdst]);
+                    discard(relay run_func(em, callee, @argv, depth + 1i64, mem, gvals, tab, em, em, linked, tdst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, dsel, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals));
+                } else {
+                    if (towner > 2i64) { fail Trap; }
+                    if (dsel == 0i64 && towner == 0i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 0i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                    if (dsel == 0i64 && towner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, m, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 1i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                    if (dsel == 0i64 && towner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, m, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 2i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                    if (dsel == 1i64 && towner == 0i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, m, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 0i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                    if (dsel == 1i64 && towner == 1i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 1i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                    if (dsel == 1i64 && towner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, m, guest1, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 2i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                    if (dsel == 2i64 && towner == 0i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, m, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 0i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                    if (dsel == 2i64 && towner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest2, m, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 1i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                    if (dsel == 2i64 && towner == 2i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 2i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                }
             }
             if ((<-ex_flag)[0i64] != 0i64) { pass 0i64; }
             int64:ri = 0i64;
@@ -4532,21 +4568,35 @@ func:run_func = int64(Module->:m, int64:fi, List<int64>->:args, int64:depth, Lis
             int64:owner = 0i64;
             int64:dst = 0i64;
             int64:rets = 0i64;
-            int64:callee = relay indirect_prep(m, @at, linked, inst, guest1, guest2, mods, tab, tbanks, tab_owner, @vals, @argv, @owner, @dst, @rets, lim);
+            // A2-fix-2 (item B): in --share an untagged entry is the host's
+            // function, whichever module runs. While guest k runs (dsel = k),
+            // the guest slot k carries the host and the running module m is
+            // guest k. So the host and the two guests are found by dsel below, and
+            // a call into owner o passes the same layout for dsel = o.
+            int64:callee = 0i64;
+            if (linked != 0i64 || dsel == 0i64) { callee = relay indirect_prep(m, @at, linked, inst, m, guest1, guest2, mods, tab, tbanks, tab_owner, @vals, @argv, @owner, @dst, @rets, lim); }
+            if (linked == 0i64 && dsel == 1i64) { callee = relay indirect_prep(m, @at, linked, inst, guest1, m, guest2, mods, tab, tbanks, tab_owner, @vals, @argv, @owner, @dst, @rets, lim); }
+            if (linked == 0i64 && dsel == 2i64) { callee = relay indirect_prep(m, @at, linked, inst, guest2, guest1, m, mods, tab, tbanks, tab_owner, @vals, @argv, @owner, @dst, @rets, lim); }
             List<int64>:gotv = raw list_init::<int64>(rets + 1i64);
             List<int64>:gott = raw list_init::<int64>(rets + 1i64);
             if (linked != 0i64 && owner > 0i64) {
                 Module->:em = @((<-mods)[dst]);
                 discard(relay run_func(em, callee, @argv, depth + 1i64, mem, gvals, tab, em, em, linked, dst, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, dsel, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals));
             } else {
-                if (owner == 0i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, dsel, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (dsel == 0i64 && owner == 0i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 0i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (dsel == 0i64 && owner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, m, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 1i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (dsel == 0i64 && owner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, m, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 2i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (dsel == 1i64 && owner == 0i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, m, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 0i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (dsel == 1i64 && owner == 1i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 1i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (dsel == 1i64 && owner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, m, guest1, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 2i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (dsel == 2i64 && owner == 0i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, m, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 0i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (dsel == 2i64 && owner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest2, m, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 1i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
+                if (dsel == 2i64 && owner == 2i64) { discard(relay run_func(m, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 2i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
                 // A2 (finding 3a): in --share a guest keeps its own drop state.
                 // drop_banks holds one drop list per guest (index = owner), made
                 // by apply_guest, and dsel names the list a call uses (0: the
                 // host's `drops`). So a guest's memory.init, data.drop,
                 // table.init and elem.drop name its own segments, not the host's.
-                if (owner == 1i64) { discard(relay run_func(guest1, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 1i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
-                if (owner == 2i64) { discard(relay run_func(guest2, callee, @argv, depth + 1i64, mem, gvals, tab, guest1, guest2, linked, slot, mods, mems, gbank, tbanks, link_slot, link_fn, link_base, gown, gidx, gbase, mem_owner, tab_owner, mem_cap, drops, drop_banks, 2i64, @gotv, @gott, vlo, vhi, heap, hdata, lim, tag_bank, ex_flag, ex_id, ex_vals)); }
             }
             int64:caught = relay call_caught(m, linked, inst, tag_bank, @vals, @lkind, @lpc, @lheight, @larity, @lparams, @lcatch, @ldel, @lend, @ltag, @lpay, @lpayn, @catch_pay, ex_flag, ex_id, ex_vals);
             if (caught == 0i64 - 2i64) { pass 0i64; }
@@ -6645,11 +6695,41 @@ pub func:run_script = List<CallOut>(Module->:m, string:script, List<int64>->:lim
     pass move(out);
 };
 
-pub func:open_instance = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:lim) {
-    List<int64>:heap = raw list_init::<int64>(4i64);
-    List<int64>:hdata = raw list_init::<int64>(4i64);
-    relay instantiate(m, mem, gvals, tab, drops, vlo, vhi, @heap, @hdata, lim);
+// Package S (B2 review N3): the heap is the caller's, kept for every later
+// invoke_one, so a host global or table entry that holds a GC reference still
+// names its object.
+pub func:open_instance = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, List<int64>->:drops, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:heap, List<int64>->:hdata, List<int64>->:lim) {
+    relay instantiate(m, mem, gvals, tab, drops, vlo, vhi, heap, hdata, lim);
     pass NIL;
+};
+
+// A2-fix-2 (item E), Package S (review finding 5): does a guest's table import
+// of element type `gvt` match the host table's element type `hvt`? Table types
+// match only when the element types are equal (Validation > Matching >
+// Tables), so the types must be subtypes both ways, across the two modules:
+// link_val_sub, the check --store's table imports use.
+func:elem_match = int64(Module->:host, int64:hvt, Module->:guest, int64:gvt) never fails {
+    if (raw link_val_sub(host, hvt, guest, gvt) == 0i64) { pass 0i64; }
+    if (raw link_val_sub(guest, gvt, host, hvt) == 0i64) { pass 0i64; }
+    pass 1i64;
+};
+
+// Package S (review finding 1): the name a guest's table import must carry.
+// When the host exports its table 0, the import's field must be one of those
+// export names. A host that exports no table offers its table 0 under any
+// name, the harness's convention that the existing --share cases use.
+func:share_name_ok = int64(Module->:host, string:field) never fails {
+    int64:offered = 0i64;
+    int64:i = 0i64;
+    while (i < host.names.count && i < host.export_kind.count && i < host.exports.count) decreases host.names.count - i {
+        if (host.export_kind[i] == 1i64 && host.exports[i] == 0i64) {
+            offered = 1i64;
+            if (raw same_name(host.names[i], field)) { pass 1i64; }
+        }
+        i = i + 1i64;
+    }
+    if (offered == 0i64) { pass 1i64; }
+    pass 0i64;
 };
 
 pub func:apply_guest = NIL(Module->:host, Module->:guest, int64:owner, List<int64>->:tab, List<List<int64>>->:gdrops) {
@@ -6657,6 +6737,24 @@ pub func:apply_guest = NIL(Module->:host, Module->:guest, int64:owner, List<int6
     if (guest.link_bad != 0i64) { fail BadWasm; }
     if (tab.count < guest.foreign_min) { fail BadWasm; }
     relay check_module(guest);
+    // Package S: --share is the harness's own mode, so what it can't model
+    // safely is refused at link time ("bad wasm"), each named in README:
+    // - a host with no table (review finding 1: the checks below ran only when
+    //   the host had one) or with more than one (finding 2: the guest's view
+    //   is the flat table list, so it reached the host's other tables);
+    // - a guest with any table besides its one import of the host's table:
+    //   a spectest table or a table of its own sits after it in the same
+    //   flat list (finding 2);
+    // - a guest with globals (finding 8: global.get/set index the host's
+    //   globals), a memory (its loads and stores would use the host's memory
+    //   and its data segments are never written), exception tags (tag indexes
+    //   would name the host's tags) or a start function (never run).
+    if (host.table_lo.count != 1i64) { fail BadWasm; }
+    if (guest.table_lo.count != 1i64) { fail BadWasm; }
+    if (guest.global_ty.count != 0i64) { fail BadWasm; }
+    if (guest.has_mem != 0i64) { fail BadWasm; }
+    if (guest.tag_ty.count != 0i64) { fail BadWasm; }
+    if (guest.has_start != 0i64) { fail BadWasm; }
     // A2 follow-up (finding 2, V17's --share form): the guest's foreign table
     // import is the host's table 0, so it is checked against that table's
     // own type, and table.grow in the guest checks the host table's maximum.
@@ -6669,23 +6767,42 @@ pub func:apply_guest = NIL(Module->:host, Module->:guest, int64:owner, List<int6
         List<int64>:no_owner = raw list_init::<int64>(1i64);
         int64:hhas = relay table_max_of(host, 0i64, 0i64, 0i64, @no_banks, @no_owner, 1i64);
         int64:hhi = relay table_max_of(host, 0i64, 0i64, 0i64, @no_banks, @no_owner, 2i64);
+        // A2-fix-2 (items A and E): every import of the host table is checked,
+        // not only the first: its element type must match the host table's
+        // (table types match only when the element types are equal), its
+        // minimum must fit the host table's size, and its maximum as above.
+        // Each one then takes the host table's maximum.
+        int64:hvt = 0i64 - 1i64;
+        if (host.table_elem.count > 0i64) { hvt = host.table_elem[0i64]; }
         int64:seen = 0i64;
-        int64:ft = 0i64 - 1i64;
+        int64:found = 0i64;
         int64:ii = 0i64;
         while (ii < guest.import_kind.count) decreases guest.import_kind.count - ii {
             if (guest.import_kind[ii] == 1i64) {
-                if (ft < 0i64 && raw guest.import_mod[ii].eq("spectest") == false) { ft = seen; }
+                if (raw guest.import_mod[ii].eq("spectest") == false) {
+                    int64:ft = seen;
+                    if (ft >= guest.table_has.count || ft >= guest.table_hi.count || ft >= guest.table_elem.count) { fail BadWasm; }
+                    if (raw elem_match(host, hvt, guest, guest.table_elem[ft]) == 0i64) { fail BadWasm; }
+                    if (raw share_name_ok(host, guest.import_field[ii]) == 0i64) { fail BadWasm; }
+                    if (guest.import_min[ii] > tab.count) { fail BadWasm; }
+                    if (guest.table_has[ft] != 0i64) {
+                        if (hhas == 0i64) { fail BadWasm; }
+                        if (hhi > guest.table_hi[ft]) { fail BadWasm; }
+                    }
+                    (<-guest).table_has[ft] = hhas;
+                    (<-guest).table_hi[ft] = hhi;
+                    found = found + 1i64;
+                }
                 seen = seen + 1i64;
             }
             ii = ii + 1i64;
         }
-        if (ft < 0i64 || ft >= guest.table_has.count || ft >= guest.table_hi.count) { fail BadWasm; }
-        if (guest.table_has[ft] != 0i64) {
-            if (hhas == 0i64) { fail BadWasm; }
-            if (hhi > guest.table_hi[ft]) { fail BadWasm; }
-        }
-        (<-guest).table_has[ft] = hhas;
-        (<-guest).table_hi[ft] = hhi;
+        if (found == 0i64) { fail BadWasm; }
+        // A second import of the host table would alias it, and the unlinked
+        // table layout (table_base_of, table_size, table_grow_at) gives each
+        // import its own place in the flat table. Until that is reworked the
+        // link is refused, after every import has been checked (fails closed).
+        if (found > 1i64) { fail BadWasm; }
     }
     int64:seg = 0i64;
     while (seg < guest.elem_off.count) decreases guest.elem_off.count - seg {
@@ -6725,7 +6842,7 @@ pub func:apply_guest = NIL(Module->:host, Module->:guest, int64:owner, List<int6
     pass NIL;
 };
 
-pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, List<int64>->:drops, List<List<int64>>->:gdrops, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:lim) {
+pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<int64>->:gvals, List<int64>->:tab, Module->:guest1, Module->:guest2, List<int64>->:drops, List<List<int64>>->:gdrops, List<int64>->:vlo, List<int64>->:vhi, List<int64>->:heap, List<int64>->:hdata, List<int64>->:lim) {
     int64:fi = relay find_export(m, name);
     int64:ty = m.funcs[fi];
     FuncType:sig = m.types[ty];
@@ -6752,10 +6869,8 @@ pub func:invoke_one = CallOut(Module->:m, string:name, List<uint8>->:mem, List<i
     List<int64>:z0 = raw list_init::<int64>(1i64);
     List<int64>:sink_vals = raw list_init::<int64>(1i64);
     List<int64>:sink_tys = raw list_init::<int64>(1i64);
-    List<int64>:heap = raw list_init::<int64>(4i64);
-    List<int64>:hdata = raw list_init::<int64>(4i64);
     relay fresh_steps(lim);
-    Result<int64>:ran = run_func(m, fi, @args, 0i64, mem, gvals, tab, guest1, guest2, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, gdrops, 0i64, @sink_vals, @sink_tys, vlo, vhi, @heap, @hdata, lim, @tag_bank, @ex_flag, @ex_id, @ex_vals);
+    Result<int64>:ran = run_func(m, fi, @args, 0i64, mem, gvals, tab, guest1, guest2, 0i64, 0i64, @mods0, @mems0, @gbank0, @tbanks0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, @z0, drops, gdrops, 0i64, @sink_vals, @sink_tys, vlo, vhi, heap, hdata, lim, @tag_bank, @ex_flag, @ex_id, @ex_vals);
     if (ran.is_error == false && ex_flag[0i64] != 0i64) { pass CallOut{ status: 1i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
     if (ran.is_error) {
         if (ran.err == Trap) { pass CallOut{ status: 1i64, value: 0i64, kind: 0i64, text: string_concat("", "") }; }
@@ -7555,8 +7670,12 @@ pub func:run_store = List<string>(string:script, int64:mvp, List<int64>->:lim) {
                         if (sloti < module.elem_expr_len.count && module.elem_expr_len[sloti] > 0i64) {
                             entry = relay elem_value(@module, @fresh_g, @heap, @hdata, lim, @vlo, @vhi, seg, k, slot + 1i64, slot + 1i64);
                         } else {
-                            if (fn >= 0i64) { entry = raw func_ref(((slot + 1i64) * 1048576i64) + fn); }
+                            if (fn >= 0i64) { entry = raw func_ref(fn); }
                         }
+                        // Package S (A2-fix-2 review, finding 7): the active
+                        // writer tags through own_tag, like every other table
+                        // writer: only a funcref table, never twice.
+                        entry = raw own_tag(@module, module.elem_table[seg], 1i64, slot, entry);
                         int64:wbk = relay tmap_bank_in(@tbanks, map_at, module.elem_table[seg]);
                         List<int64>->:bank = @(tbanks[wbk]);
                         if (off + k >= (<-bank).count) { fail BadWasm; }

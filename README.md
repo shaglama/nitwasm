@@ -71,6 +71,8 @@ ld.lld-20 -static -o wasm wasm.o npkrt.o
 
 `--steps` limits the instructions each call may run (default 1,000,000,000), and `--memory` limits the store's memory (default 1 GiB).
 
+`./wasm --post --share host.wasm script` runs a host with up to two guests that share the host's table 0 (script lines: `share guest.wasm` links a guest, any other word calls the host's export of that name; results print as `i32 N`, `i64 N`, `void` or `trap`). `--share` only models a guest whose one table is the host's table 0, so it refuses at link time (`bad wasm`, exit 4) a host without exactly one table; a guest whose tables are anything but one import of the host's table (no import, a table of its own, a second import or a `spectest` table); a guest with its own globals, memory, tags or start function; a guest table import whose element type differs from the host table's; and, when the host exports its table, an import whose field name is not one of the names it exports the table under. A spec engine would link some of these; `--share` refuses them rather than run them on the host's state.
+
 The exit codes are 0 (ran), 2 (usage), 3 (the file can't be read), 4 (refused), 6 (trap), 7 (exhausted: the step budget, the memory budget or the call depth) and 9 (an internal error, which is always a bug).
 
 ## Credits

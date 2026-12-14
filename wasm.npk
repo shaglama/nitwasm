@@ -327,7 +327,10 @@ func:main = int32(cstring[]:argv) {
             drop list_push(@gdrops, raw list_init::<int64>(1i64));
             List<int64>:svlo = raw list_init::<int64>(4i64);
             List<int64>:svhi = raw list_init::<int64>(4i64);
-            Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab, @sdrops, @svlo, @svhi, @lim);
+            // Package S (N3): one heap for the host's instance and every call.
+            List<int64>:sheap = raw list_init::<int64>(4i64);
+            List<int64>:shdata = raw list_init::<int64>(4i64);
+            Result<NIL>:opened = open_instance(@host, @smem, @sgvals, @stab, @sdrops, @svlo, @svhi, @sheap, @shdata, @lim);
             if (opened.is_error) {
                 if (opened.err == Exhaust) { exit say_exhausted(@out, @err, @lim) ?! E9; }
                 if (opened.err == Trap) {
@@ -387,7 +390,7 @@ func:main = int32(cstring[]:argv) {
                     if (owner == 1i64) { guest_a = move(guest); }
                     else { guest_b = move(guest); }
                 } else {
-                    Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops, @gdrops, @svlo, @svhi, @lim);
+                    Result<CallOut>:called = invoke_one(@host, word, @smem, @sgvals, @stab, @guest_a, @guest_b, @sdrops, @gdrops, @svlo, @svhi, @sheap, @shdata, @lim);
                     if (called.is_error) {
                         nio_line(@err, "bad wasm") ?| NIL;
                         nio_end(@err) ?| NIL;
@@ -401,7 +404,11 @@ func:main = int32(cstring[]:argv) {
                         if (status == 2i64) { nio_line(@out, "exhaust") ?! E9; }
                         else {
                             if (status == 0i64 && kind == 127i64) { nio_line(@out, string_concat("i32 ", raw bits_text(value))) ?! E9; }
-                            else { nio_line(@out, "void") ?! E9; }
+                            else {
+                                // Package S: an i64 result is shown as --store shows it.
+                                if (status == 0i64 && kind == 126i64) { nio_line(@out, string_concat("i64 ", raw bits_text(value))) ?! E9; }
+                                else { nio_line(@out, "void") ?! E9; }
+                            }
                         }
                     }
                 }
