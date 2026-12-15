@@ -2,34 +2,98 @@ mod:vectors;
 use "./decode.npk".*;
 
 func:s_scale32 = flt32(flt32:value, int64:exp) never fails {
+    // SIMD read §2: apply the exponent in chunks (2^64 at a time, then
+    // the binary factors) instead of one doubling per unit. Every
+    // factor is an exact power of two, so the result is bit-identical
+    // to the one-by-one loop; the step count drops from up to 1074
+    // to under 25.
     flt32:out = value;
     int64:e = exp;
     if (e >= 0i64) {
+        flt32:big = 2.0f32;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        while (e >= 64i64) decreases e {
+            out = out * big;
+            e = e - 64i64;
+        }
+        flt32:f = 2.0f32;
         while (e > 0i64) decreases e {
-            out = out * 2.0f32;
-            e = e - 1i64;
+            if (e - (e / 2i64) * 2i64 == 1i64) { out = out * f; }
+            e = e / 2i64;
+            if (e > 0i64) { f = f * f; }
         }
     } else {
-        while (e < 0i64) decreases 0i64 - e {
-            out = out / 2.0f32;
-            e = e + 1i64;
+        e = 0i64 - e;
+        flt32:big = 0.5f32;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        while (e >= 64i64) decreases e {
+            out = out * big;
+            e = e - 64i64;
+        }
+        flt32:f = 0.5f32;
+        while (e > 0i64) decreases e {
+            if (e - (e / 2i64) * 2i64 == 1i64) { out = out * f; }
+            e = e / 2i64;
+            if (e > 0i64) { f = f * f; }
         }
     }
     pass out;
 };
 
 func:s_scale64 = flt64(flt64:value, int64:exp) never fails {
+    // SIMD read §2: apply the exponent in chunks (2^64 at a time, then
+    // the binary factors) instead of one doubling per unit. Every
+    // factor is an exact power of two, so the result is bit-identical
+    // to the one-by-one loop; the step count drops from up to 1074
+    // to under 25.
     flt64:out = value;
     int64:e = exp;
     if (e >= 0i64) {
+        flt64:big = 2.0f64;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        while (e >= 64i64) decreases e {
+            out = out * big;
+            e = e - 64i64;
+        }
+        flt64:f = 2.0f64;
         while (e > 0i64) decreases e {
-            out = out * 2.0f64;
-            e = e - 1i64;
+            if (e - (e / 2i64) * 2i64 == 1i64) { out = out * f; }
+            e = e / 2i64;
+            if (e > 0i64) { f = f * f; }
         }
     } else {
-        while (e < 0i64) decreases 0i64 - e {
-            out = out / 2.0f64;
-            e = e + 1i64;
+        e = 0i64 - e;
+        flt64:big = 0.5f64;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        big = big * big;
+        while (e >= 64i64) decreases e {
+            out = out * big;
+            e = e - 64i64;
+        }
+        flt64:f = 0.5f64;
+        while (e > 0i64) decreases e {
+            if (e - (e / 2i64) * 2i64 == 1i64) { out = out * f; }
+            e = e / 2i64;
+            if (e > 0i64) { f = f * f; }
         }
     }
     pass out;
@@ -91,17 +155,48 @@ func:s_f32_bits = int64(flt32:value) never fails {
     if ((x / 2.0f32) == x) { pass (sign * 2147483648i64) + 2139095040i64; }
     int64:exp = 0i64;
     flt32:y = x;
+    // SIMD read §2: normalize by chunk factors (2^64 steps, then the
+    // binary factors 2^32..2^1) instead of one halving or doubling per
+    // exponent unit. Every step multiplies or divides by an exact power
+    // of two, so y and exp end exactly where the one-by-one loops put
+    // them; the worst case drops from thousands of steps to about 25.
+    flt32:g1 = 2.0f32;
+    flt32:g2 = g1 * g1;
+    flt32:g4 = g2 * g2;
+    flt32:g8 = g4 * g4;
+    flt32:g16 = g8 * g8;
+    flt32:g32 = g16 * g16;
+    flt32:g64 = g32 * g32;
     int64:guard = 0i64;
-    while (y >= 2.0f32 && guard < 200i64) decreases 200i64 - guard {
-        y = y / 2.0f32;
-        exp = exp + 1i64;
+    while (y >= g64 && guard < 20i64) decreases 20i64 - guard {
+        y = y / g64;
+        exp = exp + 64i64;
         guard = guard + 1i64;
     }
-    while (y < 1.0f32 && guard < 400i64) decreases 400i64 - guard {
-        y = y * 2.0f32;
-        exp = exp - 1i64;
+    if (y >= g32) { y = y / g32; exp = exp + 32i64; }
+    if (y >= g16) { y = y / g16; exp = exp + 16i64; }
+    if (y >= g8) { y = y / g8; exp = exp + 8i64; }
+    if (y >= g4) { y = y / g4; exp = exp + 4i64; }
+    if (y >= g2) { y = y / g2; exp = exp + 2i64; }
+    if (y >= g1) { y = y / g1; exp = exp + 1i64; }
+    flt32:d64 = 1.0f32 / g64;
+    flt32:d32 = 1.0f32 / g32;
+    flt32:d16 = 1.0f32 / g16;
+    flt32:d8 = 1.0f32 / g8;
+    flt32:d4 = 1.0f32 / g4;
+    flt32:d2 = 1.0f32 / g2;
+    guard = 0i64;
+    while (y < d64 * 2.0f32 && guard < 20i64) decreases 20i64 - guard {
+        y = y * g64;
+        exp = exp - 64i64;
         guard = guard + 1i64;
     }
+    if (y < d32 * 2.0f32) { y = y * g32; exp = exp - 32i64; }
+    if (y < d16 * 2.0f32) { y = y * g16; exp = exp - 16i64; }
+    if (y < d8 * 2.0f32) { y = y * g8; exp = exp - 8i64; }
+    if (y < d4 * 2.0f32) { y = y * g4; exp = exp - 4i64; }
+    if (y < d2 * 2.0f32) { y = y * g2; exp = exp - 2i64; }
+    if (y < 1.0f32) { y = y * g1; exp = exp - 1i64; }
     if (exp < (0i64 - 126i64)) {
         flt32:scaled = raw s_scale32(x, 149i64);
         int64:mant = scaled =>! int64;
@@ -140,17 +235,48 @@ func:s_f64_bits = int64(flt64:value) never fails {
     }
     int64:exp = 0i64;
     flt64:y = x;
+    // SIMD read §2: normalize by chunk factors (2^64 steps, then the
+    // binary factors 2^32..2^1) instead of one halving or doubling per
+    // exponent unit. Every step multiplies or divides by an exact power
+    // of two, so y and exp end exactly where the one-by-one loops put
+    // them; the worst case drops from thousands of steps to about 25.
+    flt64:g1 = 2.0f64;
+    flt64:g2 = g1 * g1;
+    flt64:g4 = g2 * g2;
+    flt64:g8 = g4 * g4;
+    flt64:g16 = g8 * g8;
+    flt64:g32 = g16 * g16;
+    flt64:g64 = g32 * g32;
     int64:guard = 0i64;
-    while (y >= 2.0f64 && guard < 2200i64) decreases 2200i64 - guard {
-        y = y / 2.0f64;
-        exp = exp + 1i64;
+    while (y >= g64 && guard < 20i64) decreases 20i64 - guard {
+        y = y / g64;
+        exp = exp + 64i64;
         guard = guard + 1i64;
     }
-    while (y < 1.0f64 && guard < 4400i64) decreases 4400i64 - guard {
-        y = y * 2.0f64;
-        exp = exp - 1i64;
+    if (y >= g32) { y = y / g32; exp = exp + 32i64; }
+    if (y >= g16) { y = y / g16; exp = exp + 16i64; }
+    if (y >= g8) { y = y / g8; exp = exp + 8i64; }
+    if (y >= g4) { y = y / g4; exp = exp + 4i64; }
+    if (y >= g2) { y = y / g2; exp = exp + 2i64; }
+    if (y >= g1) { y = y / g1; exp = exp + 1i64; }
+    flt64:d64 = 1.0f64 / g64;
+    flt64:d32 = 1.0f64 / g32;
+    flt64:d16 = 1.0f64 / g16;
+    flt64:d8 = 1.0f64 / g8;
+    flt64:d4 = 1.0f64 / g4;
+    flt64:d2 = 1.0f64 / g2;
+    guard = 0i64;
+    while (y < d64 * 2.0f64 && guard < 20i64) decreases 20i64 - guard {
+        y = y * g64;
+        exp = exp - 64i64;
         guard = guard + 1i64;
     }
+    if (y < d32 * 2.0f64) { y = y * g32; exp = exp - 32i64; }
+    if (y < d16 * 2.0f64) { y = y * g16; exp = exp - 16i64; }
+    if (y < d8 * 2.0f64) { y = y * g8; exp = exp - 8i64; }
+    if (y < d4 * 2.0f64) { y = y * g4; exp = exp - 4i64; }
+    if (y < d2 * 2.0f64) { y = y * g2; exp = exp - 2i64; }
+    if (y < 1.0f64) { y = y * g1; exp = exp - 1i64; }
     if (exp < (0i64 - 1022i64)) {
         flt64:scaled = raw s_scale64(x, 1074i64);
         uint64:mant = (scaled =>! int64) =>! uint64;

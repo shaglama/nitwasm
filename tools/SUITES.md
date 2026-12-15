@@ -12,8 +12,14 @@ skips both version checks.
 | `wasm-6412` | WebAssembly/spec tag `wg-2.0` (fffc6e12fa454e475455a7b58d3b5dc343980c10), `test/core` | 9 | wabt 1.0.36, default | `--post` | 6,412 |
 | `wasm-mv` | spec `wg-2.0`, `test/core` | 14 | wabt 1.0.36, default | `--post` | 1,403 |
 | `wasm-simd` | spec `wg-2.0`, `test/core/simd` (all 58) | 58 | wabt 1.0.36, default | `--post` | 25,514 |
+| `wasm-wg2` | spec `wg-2.0`, `test/core` (the table, element, linking and import files) | 8 | wabt 1.0.36, default | `--post` | 2,731 |
 | `wasm-eh` | WebAssembly/wabt tag `1.0.36` (3e826ecde1adfba5f88d10d361131405637e65a3), `third_party/testsuite_legacy` | 4 | wabt 1.0.36, `--enable-exceptions --enable-tail-call` | `--post` | 84 |
 | `wasm-gc` | WebAssembly/spec main 582e573f93151b1de47e7b552211a87ce3aa56d9 (2026-12-01), `test/core/gc` | 17 | wasm-tools 1.264.0 `json-from-wast`, default | `--post` | 720 |
+
+The `wasm-wg2` expected count is the passing total: its `imports` file
+scores 16 pass and 109 fail, on the pinned conversion as on the copy it
+replaces, for the reason the README's results table gives (the double
+`spectest` table import). The other seven files pass in full.
 
 Run each with `python3 run_core.py <mode> --root suites/<suite> <names…>`;
 `wasm-core` needs no names.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run converted Wasm 1.0 core tests against the local interpreter."""
+"""Run converted spec suites against the local interpreter."""
 
 import json
 import math
@@ -320,7 +320,6 @@ def run_file(name):
         return run_store_file(name, commands)
     current = None
     pair_host = None
-    registered = False
     pending = []
     passed = failed = skipped = 0
     notes = []
@@ -364,45 +363,6 @@ def run_file(name):
             current = cmd["filename"]
             if cmd.get("name") == "$module1":
                 pair_host = folder / current
-            continue
-        if kind == "register":
-            flush()
-            registered = True
-            if name == "elem":
-                share = [
-                    "call-7",
-                    "call-8",
-                    "call-9",
-                    "share " + str(folder / "elem.39.wasm"),
-                    "call-7",
-                    "call-8",
-                    "call-9",
-                    "share " + str(folder / "elem.40.wasm"),
-                    "call-7",
-                    "call-8",
-                    "call-9",
-                ]
-                with tempfile.NamedTemporaryFile("w", delete=False) as handle:
-                    handle.write("\n".join(share) + "\n")
-                    script = Path(handle.name)
-                proc = subprocess.run(
-                    wasm_cmd("--share", str(pair_host), str(script)),
-                    capture_output=True,
-                    text=True,
-                )
-                expect = ["trap", "i32 65", "i32 66", "i32 67", "i32 68", "i32 66", "i32 67", "i32 69", "i32 70"]
-                script.unlink(missing_ok=True)
-                got = proc.stdout.splitlines()
-                if proc.returncode == 0 and got == expect:
-                    passed += 9
-                else:
-                    failed += 9
-                    notes.append(f"shared table got {got} exit {proc.returncode}")
-                # Remaining commands are the shared-table tail already checked.
-                for later in commands[commands.index(cmd) + 1 :]:
-                    if later["type"] in ("assert_return", "assert_trap", "module"):
-                        continue
-                break
             continue
         if kind in ("assert_return", "assert_trap", "assert_exhaustion", "assert_exception", "action"):
             action = cmd["action"]

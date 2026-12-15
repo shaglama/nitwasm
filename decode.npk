@@ -530,6 +530,11 @@ func:read_storage = int64(string:data, int64->:at, int64:type_count) {
 
 func:push_func_type = NIL(string:data, int64->:at, List<FuncType>->:types, List<int64>->:param_ty, List<int64>->:type_at, List<int64>->:ret_ty, List<int64>->:ret_at, int64:mvp) {
     int64:params = relay read_u32(data, at);
+    // A7: cap a function type at 1,000 parameters and 1,000 results
+    // (V8's limits). Uncapped, a type with R results makes every call to
+    // a function of that type push R entries on the validator's stack,
+    // so a small module could grow it without limit during validation.
+    if (params > 1000i64) { fail BadWasm; }
     drop list_push(type_at, param_ty.count);
     int64:p = 0i64;
     while (p < params) decreases params - p {
@@ -538,6 +543,7 @@ func:push_func_type = NIL(string:data, int64->:at, List<FuncType>->:types, List<
         p = p + 1i64;
     }
     int64:rets = relay read_u32(data, at);
+    if (rets > 1000i64) { fail BadWasm; }
     if (rets > data.len) { fail BadWasm; }
     if (mvp != 0i64 && rets > 1i64) { fail BadWasm; }
     drop list_push(ret_at, ret_ty.count);
@@ -631,6 +637,21 @@ func:read_types = NIL(string:data, int64->:at, int64:stop, List<FuncType>->:type
         if (super >= 0i64 && ((<-type_final)[super] != 0i64 || (<-type_kind)[super] != (<-type_kind)[ti])) { fail BadWasm; }
         ti = ti + 1i64;
     }
+    // Validator read §9: the subtype walkers (dec_type_sub, type_sub,
+    // deft_sub) stop after 64 steps and answer "not a subtype", so a
+    // chain longer than that would be accepted here and then misjudged.
+    // Refuse it at decode instead (V8 likewise refuses deep chains).
+    int64:di = 0i64;
+    while (di < types.count) decreases types.count - di {
+        int64:depth = 0i64;
+        int64:cur = (<-type_super)[di];
+        while (cur >= 0i64 && depth <= 64i64) decreases 65i64 - depth {
+            depth = depth + 1i64;
+            cur = (<-type_super)[cur];
+        }
+        if (depth > 64i64) { fail BadWasm; }
+        di = di + 1i64;
+    }
     if ((<-at) != stop) { fail BadWasm; }
     pass NIL;
 };
@@ -648,6 +669,19 @@ func:read_funcs = NIL(string:data, int64->:at, int64:stop, List<int64>->:funcs, 
     pass NIL;
 };
 
+// FNV-1a over a run of bytes in the module image, for the export-name
+// hash buckets below.
+func:name_hash = int64(string:data, int64:at, int64:len) {
+    uint64:h = 2166136261u64;
+    int64:i = 0i64;
+    while (i < len) decreases len - i {
+        uint64:b = (relay byte_at(data, at + i)) => uint64;
+        h = (h ^ b) *% 16777619u64;
+        i = i + 1i64;
+    }
+    pass (h % 1024u64) =>! int64;
+};
+
 func:same_bytes = bool(string:a, string:b) never fails {
     if (a.len != b.len) { pass false; }
     int64:i = 0i64;
@@ -661,10 +695,20 @@ func:same_bytes = bool(string:a, string:b) never fails {
 func:read_exports = NIL(string:data, int64->:at, int64:stop, List<string>->:names, List<int64>->:exports, List<int64>->:kinds, int64:func_count, int64:table_count, int64:mem_count, int64:global_count, int64:tag_count, int64:mvp) {
     int64:count = relay read_u32(data, at);
     int64:i = 0i64;
+    // M4: the duplicate check used to compare each new export name
+    // against every earlier one (quadratic: 40,000 exports took ~7 s).
+    // Names are bucketed by a hash of the name bytes; only a bucket is compared.
+    List<List<int64>>:buckets = raw list_init::<List<int64>>(1024i64);
+    int64:bi = 0i64;
+    while (bi < 1024i64) decreases 1024i64 - bi {
+        drop list_push(@buckets, raw list_init::<int64>(4i64));
+        bi = bi + 1i64;
+    }
     while (i < count) decreases count - i {
         int64:name_len = relay read_u32(data, at);
         relay utf8_ok(data, <-at, name_len);
         string:name = relay slice_string(data, <-at, name_len);
+        int64:name_at = <-at;
         (<-at) = (<-at) + name_len;
         uint8:kind = relay byte_at(data, <-at);
         (<-at) = (<-at) + 1i64;
@@ -676,11 +720,13 @@ func:read_exports = NIL(string:data, int64->:at, int64:stop, List<string>->:name
         if (kind == 2u8 && index >= mem_count) { fail BadWasm; }
         if (kind == 3u8 && index >= global_count) { fail BadWasm; }
         if (kind == 4u8 && index >= tag_count) { fail BadWasm; }
+        int64:bucket = relay name_hash(data, name_at, name_len);
         int64:seen = 0i64;
-        while (seen < names.count) decreases names.count - seen {
-            if (raw same_bytes((<-names)[seen], name)) { fail BadWasm; }
+        while (seen < buckets[bucket].count) decreases buckets[bucket].count - seen {
+            if (raw same_bytes((<-names)[buckets[bucket][seen]], name)) { fail BadWasm; }
             seen = seen + 1i64;
         }
+        drop list_push(@(buckets[bucket]), names.count);
         drop list_push(names, move(name));
         drop list_push(exports, index);
         drop list_push(kinds, kind => int64);

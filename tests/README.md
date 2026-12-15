@@ -18,7 +18,7 @@ That script:
 - assembles each `.wat` with wabt (`--no-check`, parse only) into a committed `.wasm`;
 - asks V8 (`tools/v8expect.js`) whether each module is valid and what each parameterless export returns;
 - adds the few overrides V8 can't judge (strict `--wasm1`, imports V8 isn't given).
-- Regenerating does not reproduce the committed file exactly: it yields 133 data rows against the committed 134. The missing row is `04-depth-gc`, whose syntax wabt cannot assemble; the generator skips it silently, though a committed binary for it exists and runs.
+- Regenerating does not reproduce the committed file exactly: it yields 133 data rows against the committed 134. The missing row is `04-depth-gc`, whose syntax wabt cannot assemble; the generator prints a SKIP line for it, naming the reason, though a committed binary for it exists and runs.
 
 Files named `NN-text-…` test the text parser: they are fed as text.
 

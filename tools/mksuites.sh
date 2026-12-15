@@ -114,6 +114,13 @@ convert wasm-mv "$wg2/test/core" "" \
   ref_null ref_is_null ref_func table_get table_set func block call if br loop \
   call_indirect select return
 
+# wg-2.0 table and linking set (--post): the table instructions and the
+# cross-module files whose wg-1.0 versions in wasm-core predate them.
+# (The copy of these used before this block existed was converted by
+# hand; its imports file did not match the pinned source.)
+convert wasm-wg2 "$wg2/test/core" "" \
+  table_size table_grow table_fill table_copy table_init elem linking imports
+
 # SIMD: every file in test/core/simd (--post).
 simd=$(cd "$wg2/test/core/simd" && ls ./*.wast | sed 's#^\./##; s#\.wast$##')
 # shellcheck disable=SC2086

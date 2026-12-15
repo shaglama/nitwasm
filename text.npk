@@ -539,8 +539,7 @@ func:parse_folded = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List
         relay blocktype(t, out);
         drop list_push(labels, string_concat(lab, ""));
         relay parse_body(t, out, locals, funcs, labels, depth + 1i64);
-        List<string>:cut = relay drop_label(labels);
-        (<-labels) = move(cut);
+        relay drop_label(labels);
         drop list_push(out, 11u8);
         pass NIL;
     }
@@ -585,8 +584,7 @@ func:parse_folded = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List
                 (<-t).at = saved;
             }
         }
-        List<string>:cut = relay drop_label(labels);
-        (<-labels) = move(cut);
+        relay drop_label(labels);
         drop list_push(out, 11u8);
         relay expect(t, 41u8);
         pass NIL;
@@ -645,15 +643,12 @@ func:parse_folded = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List
     pass NIL;
 };
 
-func:drop_label = List<string>(List<string>->:labels) {
+// M3: this used to rebuild the whole label list, copying every name,
+// at every `end` — quadratic in the nesting depth. Pop in place instead.
+func:drop_label = NIL(List<string>->:labels) {
     if ((<-labels).count < 1i64) { fail BadWasm; }
-    List<string>:next = raw list_init::<string>(2i64);
-    int64:i = 0i64;
-    while (i < (<-labels).count - 1i64) decreases (<-labels).count - 1i64 - i {
-        drop list_push(@next, string_concat((<-labels)[i], ""));
-        i = i + 1i64;
-    }
-    pass move(next);
+    discard(raw list_pop(labels));
+    pass NIL;
 };
 
 func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<string>->:funcs, List<string>->:labels, string:name) {
@@ -676,8 +671,7 @@ func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<s
     if (raw name.eq("end")) {
         drop list_push(out, 11u8);
         if ((<-labels).count < 2i64) { fail BadWasm; }
-        List<string>:cut = relay drop_label(labels);
-        (<-labels) = move(cut);
+        relay drop_label(labels);
         pass NIL;
     }
     if (raw name.eq("br") || raw name.eq("br_if")) {
