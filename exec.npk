@@ -6273,7 +6273,7 @@ func:heap_imm = int64(int64:heap) never fails {
     pass 0i64;
 };
 
-func:check_const = NIL(Module->:m, int64:start, int64:len, int64:want) {
+func:check_const = NIL(Module->:m, int64:start, int64:len, int64:want, int64:glimit) {
     List<int64>:kinds = raw list_init::<int64>(4i64);
     int64:at = start;
     int64:stop = start + len;
@@ -6294,7 +6294,10 @@ func:check_const = NIL(Module->:m, int64:start, int64:len, int64:want) {
         }
         if (op == 35u8) {
             int64:gi = relay read_u32(m.bytes, @at);
-            if (gi >= m.global_ty.count || m.global_mut[gi] != 0i64) { fail BadWasm; }
+            // decode-exec 7: a global's initialiser may read only an earlier
+            // global (glimit is that global's index; m.global_ty.count for
+            // table and element initialisers).
+            if (gi >= glimit || gi >= m.global_ty.count || m.global_mut[gi] != 0i64) { fail BadWasm; }
             drop list_push(@kinds, m.global_ty[gi]);
             continue;
         }
@@ -6321,6 +6324,11 @@ func:check_const = NIL(Module->:m, int64:start, int64:len, int64:want) {
             }
             if (sub == 26i64 || sub == 27i64) {
                 if (kinds.count < 1i64) { fail BadWasm; }
+                // A19: the operand must be an externref (any.convert_extern) or an
+                // anyref (extern.convert_any); an i64 or other value is refused.
+                int64:cneed = 111i64;
+                if (sub == 27i64) { cneed = 110i64; }
+                if (raw ref_fits(m, kinds[kinds.count - 1i64], cneed) == 0i64) { fail BadWasm; }
                 int64:srcnull = raw ref_nullable(kinds[kinds.count - 1i64]);
                 if (sub == 27i64) {
                     if (srcnull != 0i64) { kinds[kinds.count - 1i64] = 111i64; }
@@ -6361,6 +6369,9 @@ func:check_const = NIL(Module->:m, int64:start, int64:len, int64:want) {
                 ty = relay read_u32(m.bytes, @at);
                 int64:nfix = relay read_u32(m.bytes, @at);
                 if (ty >= m.type_kind.count || m.type_kind[ty] != 2i64) { fail BadWasm; }
+                // The JS API's limit (V8 refuses past 10,000 operands). It was
+                // enforced only by skip_const's old fixed scan length.
+                if (nfix > 10000i64) { fail BadWasm; }
                 if (kinds.count < nfix) { fail BadWasm; }
                 int64:wantf = raw storage_val(m.field_ty[m.field_at[ty]]);
                 int64:k = 0i64;
@@ -6414,7 +6425,7 @@ func:check_module = NIL(Module->:m) {
         int64:g = 0i64;
         while (g < m.global_ty.count) decreases m.global_ty.count - g {
             if (g < m.global_init_len.count && m.global_init_len[g] > 0i64) {
-                relay check_const(m, m.global_init_at[g], m.global_init_len[g], m.global_ty[g]);
+                relay check_const(m, m.global_init_at[g], m.global_init_len[g], m.global_ty[g], g);
             }
             g = g + 1i64;
         }
@@ -6423,17 +6434,24 @@ func:check_module = NIL(Module->:m) {
         int64:ti = 0i64;
         while (ti < m.table_init_len.count) decreases m.table_init_len.count - ti {
             if (m.table_init_len[ti] > 0i64) {
-                relay check_const(m, m.table_init_at[ti], m.table_init_len[ti], m.table_elem[ti]);
+                relay check_const(m, m.table_init_at[ti], m.table_init_len[ti], m.table_elem[ti], m.global_ty.count);
             }
             ti = ti + 1i64;
         }
         int64:seg = 0i64;
         while (seg < m.elem_n.count) decreases m.elem_n.count - seg {
+            // A22: an active segment's type against its table's, with type
+            // equivalence (the decoder left concrete-to-concrete misses here).
+            if (m.elem_off[seg] >= 0i64 && seg < m.elem_table.count) {
+                int64:etab = m.elem_table[seg];
+                if (etab < 0i64 || etab >= m.table_elem.count) { fail BadWasm; }
+                if (raw ref_fits(m, m.elem_ty[seg], m.table_elem[etab]) == 0i64) { fail BadWasm; }
+            }
             int64:k = 0i64;
             while (k < m.elem_n[seg]) decreases m.elem_n[seg] - k {
                 int64:sloti = m.elem_at[seg] + k;
                 if (sloti < m.elem_expr_len.count && m.elem_expr_len[sloti] > 0i64) {
-                    relay check_const(m, m.elem_expr_at[sloti], m.elem_expr_len[sloti], m.elem_ty[seg]);
+                    relay check_const(m, m.elem_expr_at[sloti], m.elem_expr_len[sloti], m.elem_ty[seg], m.global_ty.count);
                 }
                 k = k + 1i64;
             }
@@ -6545,22 +6563,6 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
         drop list_push(gvals, gv);
         g = g + 1i64;
     }
-    // The data copy follows the globals: an offset may read one (V16).
-    if (m.has_mem != 0i64) {
-        int64:seg = 0i64;
-        while (seg < m.data_off.count) decreases m.data_off.count - seg {
-            int64:off = relay seg_off(m.data_off[seg], m.data_off_g[seg], gvals);
-            int64:nbyte = m.data_n[seg];
-            if (off < 0i64) { seg = seg + 1i64; continue; }
-            if (off + nbyte > mem.count) { fail Trap; }
-            int64:k = 0i64;
-            while (k < nbyte) decreases nbyte - k {
-                (<-mem)[off + k] = m.data_bytes[m.data_at[seg] + k];
-                k = k + 1i64;
-            }
-            seg = seg + 1i64;
-        }
-    }
     relay fill_elems(m, gvals, heap, hdata, lim, vlo, vhi, 0i64, 0i64);
     if (m.has_table != 0i64) {
         int64:want = 0i64;
@@ -6603,6 +6605,23 @@ func:instantiate = NIL(Module->:m, List<uint8>->:mem, List<int64>->:gvals, List<
                 }
                 if (entry >= 0i64 && raw is_func_ref(entry) == 0i64 && raw is_heap_ref(entry) == 0i64 && raw is_i31_ref(entry) == 0i64) { entry = raw func_ref(entry); }
                 (<-tab)[m.table_base[tb] + off + k] = entry;
+                k = k + 1i64;
+            }
+            seg = seg + 1i64;
+        }
+    }
+    // The data copy follows the globals (an offset may read one, V16) and,
+    // in the spec's order, the element segments (the LOW segment-order note).
+    if (m.has_mem != 0i64) {
+        int64:seg = 0i64;
+        while (seg < m.data_off.count) decreases m.data_off.count - seg {
+            int64:off = relay seg_off(m.data_off[seg], m.data_off_g[seg], gvals);
+            int64:nbyte = m.data_n[seg];
+            if (off < 0i64) { seg = seg + 1i64; continue; }
+            if (off + nbyte > mem.count) { fail Trap; }
+            int64:k = 0i64;
+            while (k < nbyte) decreases nbyte - k {
+                (<-mem)[off + k] = m.data_bytes[m.data_at[seg] + k];
                 k = k + 1i64;
             }
             seg = seg + 1i64;

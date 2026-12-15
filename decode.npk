@@ -251,7 +251,9 @@ pub func:is_val = int64(int64:vt) never fails {
 };
 
 pub func:is_val_mode = int64(int64:vt, int64:mvp) never fails {
-    if (mvp != 0i64 && vt == 123i64) { pass 0i64; }
+    // A18: Wasm 1.0 has no v128 and no reference value types (a defined
+    // global's type under --wasm1 is read here).
+    if (mvp != 0i64 && (vt == 123i64 || vt == 112i64 || vt == 111i64)) { pass 0i64; }
     if (mvp == 0i64 && raw is_gc_val(vt) != 0i64) { pass 1i64; }
     pass raw is_val(vt);
 };
@@ -410,6 +412,15 @@ func:ref_fits_dec = int64(int64:got, int64:want, List<int64>->:type_kind, List<i
     pass raw dec_heap_sub(got, want, type_kind, type_super);
 };
 
+// A18: a value type (param, result, local or global). Wasm 1.0 has no
+// reference value types: funcref (0x70) is only a table's element type there,
+// so under --wasm1 it is refused here as externref already is in read_val.
+pub func:read_valtype = int64(string:data, int64->:at, int64:mvp, int64:type_count) {
+    int64:vt = relay read_val(data, at, mvp, type_count);
+    if (mvp != 0i64 && vt == 112i64) { fail BadWasm; }
+    pass vt;
+};
+
 pub func:read_val = int64(string:data, int64->:at, int64:mvp, int64:type_count) {
     uint8:b = relay byte_at(data, <-at);
     (<-at) = (<-at) + 1i64;
@@ -438,8 +449,12 @@ pub func:read_val = int64(string:data, int64->:at, int64:mvp, int64:type_count) 
 };
 
 func:skip_const = NIL(string:data, int64->:at) {
+    // Every instruction takes at least one byte, so the module's length
+    // bounds the scan; the spec sets no limit on a constant expression's
+    // length (a fixed 10,000 refused array.new_fixed of 10,000 elements).
+    int64:glimit = data.len + 1i64;
     int64:guard = 0i64;
-    while (guard < 10000i64) decreases 10000i64 - guard {
+    while (guard < glimit) decreases glimit - guard {
         uint8:op = relay byte_at(data, <-at);
         (<-at) = (<-at) + 1i64;
         if (op == 11u8) { pass NIL; }
@@ -518,7 +533,7 @@ func:push_func_type = NIL(string:data, int64->:at, List<FuncType>->:types, List<
     drop list_push(type_at, param_ty.count);
     int64:p = 0i64;
     while (p < params) decreases params - p {
-        int64:vt = relay read_val(data, at, mvp, 1000000i64);
+        int64:vt = relay read_valtype(data, at, mvp, 1000000i64);
         drop list_push(param_ty, vt);
         p = p + 1i64;
     }
@@ -529,7 +544,7 @@ func:push_func_type = NIL(string:data, int64->:at, List<FuncType>->:types, List<
     int64:ret = 0i64 - 1i64;
     int64:r = 0i64;
     while (r < rets) decreases rets - r {
-        int64:vt = relay read_val(data, at, mvp, 1000000i64);
+        int64:vt = relay read_valtype(data, at, mvp, 1000000i64);
         drop list_push(ret_ty, vt);
         if (r == 0i64) { ret = vt; }
         r = r + 1i64;
@@ -700,7 +715,7 @@ func:read_code = NIL(string:data, int64->:at, int64:stop, List<int64>->:code_at,
             if (total + many > 1000000i64) { fail BadWasm; }
             if (many > 50000i64 || (total - sig.params) + many > 50000i64) { fail BadWasm; }
             total = total + many;
-            int64:vt = relay read_val(data, at, mvp, types.count);
+            int64:vt = relay read_valtype(data, at, mvp, types.count);
             int64:nloc = 0i64;
             while (nloc < many) decreases many - nloc {
                 drop list_push(local_ty, vt);
@@ -1012,6 +1027,8 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                         table_has_max = 1i64;
                                     }
                                     if (raw same_text(field, "table") == false) { link_bad = 1i64; }
+                                    // A17: spectest's table is a funcref table, as --store checks.
+                                    if (elemty != 112i64) { link_bad = 1i64; }
                                     if (imin > 10i64) { link_bad = 1i64; }
                                     if (ihas != 0i64 && 20i64 > imax) { link_bad = 1i64; }
                                 }
@@ -1048,7 +1065,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                     if (ihas != 0i64 && 2i64 > imax) { link_bad = 1i64; }
                                 } else {
                                     if (kind == 3u8) {
-                                        int64:vt = relay read_val(data, @at, mvp, types.count);
+                                        int64:vt = relay read_valtype(data, @at, mvp, types.count);
                                         uint8:mut = relay byte_at(data, at);
                                         at = at + 1i64;
                                         if (mut > 1u8) { fail BadWasm; }
@@ -1058,7 +1075,14 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                         if (raw same_text(field, "global_f32") && vt == 125i64) { imm = raw host_f32(); }
                                         if (raw same_text(field, "global_f64") && vt == 124i64) { imm = raw host_f64(); }
                                         if (known == 0i64) { link_bad = 1i64; }
-                                        if (raw same_text(field, "global_i32") == false && raw same_text(field, "global_i64") == false && raw same_text(field, "global_f32") == false && raw same_text(field, "global_f64") == false) { link_bad = 1i64; }
+                                        // A17: spectest's globals by name AND type, as --store
+                                        // links them (an i64 imported as global_i32 is refused).
+                                        int64:gok = 0i64;
+                                        if (raw same_text(field, "global_i32") && vt == 127i64) { gok = 1i64; }
+                                        if (raw same_text(field, "global_i64") && vt == 126i64) { gok = 1i64; }
+                                        if (raw same_text(field, "global_f32") && vt == 125i64) { gok = 1i64; }
+                                        if (raw same_text(field, "global_f64") && vt == 124i64) { gok = 1i64; }
+                                        if (gok == 0i64) { link_bad = 1i64; }
                                         if (mut != 0u8) { link_bad = 1i64; }
                                         drop list_push(@import_mod, string_concat(mod_name, ""));
                                         drop list_push(@import_kind, 3i64);
@@ -1094,7 +1118,9 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                             drop list_push(@import_has_max, 0i64);
                                             drop list_push(@import_field, string_concat(field, ""));
                                             drop list_push(@tag_ty, tty);
-                                            if (known == 0i64) { link_bad = 1i64; }
+                                            // A17: spectest exports no tag (--store refuses a tag
+                                            // it can't link), so a tag import never links here.
+                                            link_bad = 1i64;
                                         } else { fail BadWasm; }
                                     }
                                 }
@@ -1137,6 +1163,9 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                         }
                         int64:elemty = relay read_val(data, @at, mvp, types.count);
                         if (raw is_ref_ty(elemty) == 0i64) { fail BadWasm; }
+                        // A20: a table of a non-nullable type has no default element,
+                        // so it needs an initialiser (the 0x40 0x00 form).
+                        if (tinit == 0i64 && raw dec_ref_nullable(elemty) == 0i64) { fail BadWasm; }
                         uint8:tflagb = relay byte_at(data, at);
                         at = at + 1i64;
                         int64:flags = tflagb => int64;
@@ -1202,7 +1231,7 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                     int64:g = 0i64;
                     while (g < count) decreases count - g {
                         if (mvp == 0i64) {
-                            int64:gvt = relay read_val(data, @at, mvp, types.count);
+                            int64:gvt = relay read_valtype(data, @at, mvp, types.count);
                             uint8:gmut = relay byte_at(data, at);
                             at = at + 1i64;
                             if (gmut > 1u8) { fail BadWasm; }
@@ -1383,14 +1412,20 @@ pub func:decode_module = Module(move string:data, int64:mvp) {
                                 int64:segty = 112i64;
                                 if (flag >= 4i64) {
                                     exprs = 1i64;
-                                    if (flag == 4i64) {
-                                        segty = table_elem[tableidx];
-                                    } else {
+                                    // A21: flag 4's items are funcref by the spec (the
+                                    // segment's type is implicit), not table 0's type.
+                                    if (flag != 4i64) {
                                         segty = relay read_val(data, @at, mvp, types.count);
                                         if (raw is_ref_ty(segty) == 0i64) { fail BadWasm; }
                                     }
                                 }
-                                if (off >= 0i64 && raw ref_fits_dec(segty, table_elem[tableidx], @type_kind, @type_super) == 0i64) { fail BadWasm; }
+                                // A22: ref_fits_dec compares concrete types by index, so two
+                                // equivalent types in different rec groups miss here. Between two
+                                // concrete types the decision is left to check_module's ref_fits,
+                                // which knows equivalence; every other miss is refused here.
+                                if (off >= 0i64 && raw ref_fits_dec(segty, table_elem[tableidx], @type_kind, @type_super) == 0i64) {
+                                    if (segty < 1099511627776i64 || table_elem[tableidx] < 1099511627776i64) { fail BadWasm; }
+                                }
                                 int64:nidx = relay read_u32(data, @at);
                                 drop list_push(@elem_ty, segty);
                                 drop list_push(@elem_table, tableidx);

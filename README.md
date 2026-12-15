@@ -2,7 +2,7 @@
 
 **A WebAssembly interpreter written in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick), a young systems language built around safety checks.**
 
-> **Status: under review, not finished.** Grok wrote it in one evening. Reviewers from five model families then read it, and two rounds of fixes are merged. A final review on 2026-12-14 found 22 more faults, each confirmed against V8. Eight are fixed (A9–A16); the other 14 are listed in [Known issues](#known-issues), and their fixes land here as they are made. Don't rely on it for anything.
+> **Status: under review, not finished.** Grok wrote it in one evening. Reviewers from five model families then read it, and two rounds of fixes are merged. A final review on 2026-12-14 found 22 more faults, each confirmed against V8. Fourteen are fixed (A9–A22); the other 8 are listed in [Known issues](#known-issues), and their fixes land here as they are made. Don't rely on it for anything.
 
 nitwasm decodes, validates and runs WebAssembly binary modules, and reads a subset of the text format. It's about 13,200 lines of Nitpick, with no C bridge and no `wild` (Nitpick's unchecked escape).
 
@@ -73,6 +73,7 @@ On 2026-12-15 the runner's text-error and non-null reference checks were tighten
 - **Segment order under a trap follows the spec text, not V8.** Segments instantiated before a trap stay applied, and drops happen in the spec's order; V8 drops every segment when instantiation traps.
 - **Costs that grow faster than the work:** loading modules under `--store` is quadratic in the number of loads (10,000 loads take about 0.9 s; 100,000 about 34 s). A `ref.cast` between types in one 100,000-type rec group takes over 25 s at a 1,000,000-step budget, and a `call_indirect` across instances whose modules declare 100,000-type groups takes over 60 s at 100,000 steps. Both finish; neither is charged in proportion to the rest.
 - **Every v128 value takes 16 bytes of the memory budget for good** (see A6 below).
+- **A `try` scans its whole body twice each time it is entered, uncharged** (the class of A8 below). A loop that enters a `try` 10,000 times and leaves it at once, past 100,000 dead `nop`s, takes about 43 s, and still about 43 s at a 100,000-step budget; with a `block` in its place it takes about 21 s.
 - **A `--steps` budget below a module's constant (instantiation) work ends a `--store` run before it prints,** so the output of commands that already ran is lost. The same holds for a refused script argument: the whole script fails, and no line of its output is printed.
 
 ### Found in the final review (2026-12-14), confirmed, not yet fixed
@@ -89,15 +90,7 @@ Five fresh reads of the whole tree (a last look by Claude Fable 5.2; the validat
 - **A7.** Multi-value results can grow the validator's stack without limit (read, not yet measured).
 - **A8.** Branch-target rescans and `catch` bookkeeping aren't charged to `--steps` or `--memory` (read, not yet measured).
 
-**Decoding and linking**
-- **A17.** Plain runs match `spectest` imports by name only, so a wrongly typed global, table or tag import runs (`--store` refuses all three, as V8 does).
-- **A18.** `--wasm1` accepts `funcref` as a value type (Wasm 1.0 has none).
-- **A19.** `any.convert_extern` in a constant expression accepts an `i64`.
-- **A20.** A non-nullable table without an initialiser is accepted.
-- **A21.** Element segment flag 4 takes table 0's type instead of `funcref`.
-- **A22.** A valid module is refused: reference types are compared by index, ignoring equivalence across rec groups.
-
-**12 more findings are still to be measured.** They include quadratic text and export work, malformed block types accepted under `--post`, some branch checks skipped in dead code, a typed `select` refused, deep subtype chains and uncharged f64 conversions.
+**11 more findings are still to be measured.** They include quadratic text and export work, malformed block types accepted under `--post`, some branch checks skipped in dead code, a typed `select` refused, deep subtype chains and uncharged f64 conversions.
 
 ## Build
 
