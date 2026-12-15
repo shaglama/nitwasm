@@ -2,7 +2,7 @@
 
 **A WebAssembly interpreter written in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick), a young systems language built around safety checks.**
 
-> **Status: under review, not finished.** Grok wrote it in one evening. Reviewers from five model families then read it, and two rounds of fixes are merged. A final review on 2026-12-14 found 22 more faults, each confirmed against V8. The outstanding findings are listed in [Known issues](#known-issues). Don't rely on it for anything.
+> **Status: under review, not finished.** Grok wrote it in one evening. Reviewers from five model families then read it, and two rounds of fixes are merged. A final review on 2026-12-14 found 22 more faults, each confirmed against V8. Eight are fixed (A9–A16); the other 14 are listed in [Known issues](#known-issues), and their fixes land here as they are made. Don't rely on it for anything.
 
 nitwasm decodes, validates and runs WebAssembly binary modules, and reads a subset of the text format. It's about 13,200 lines of Nitpick, with no C bridge and no `wild` (Nitpick's unchecked escape).
 
@@ -47,20 +47,20 @@ The wg-2.0 table, element, linking and import files (spec tag `wg-2.0`, `--post`
 
 Every row of this table was re-measured on 2026-12-14, on a build of the current source. The `imports` row is different: that file imports the `spectest` table twice, and `--store` refuses the second import (before it was refused, the second import silently shared the first table and gave a wrong answer). The run still exits 0, but it prints 110 lines for the harness's 109 checks, so the harness scores later commands against lines that no longer match them: 16 pass and 109 fail under its line order, all from the one refusal.
 
+On 2026-12-15 the runner's text-error and non-null reference checks were tightened (A15, A16). Every suite was re-run, and every count above stayed the same.
+
 6,000 randomly corrupted modules gave no crash, hang or internal error: every run ended as ran, refused, trapped or exhausted.
 
 `tests/repro/` holds a small module for each confirmed review finding, and `tests/repro.py` checks them against V8's answers.
 
 `tools/mksuites.sh` rebuilds every suite above from pinned upstream sources (spec tags `wg-1.0` and `wg-2.0`, wabt 1.0.36's legacy exception tests, and a pinned spec commit for GC), converted with wabt 1.0.36 and, for GC, wasm-tools 1.264.0. `tools/SUITES.md` lists each pin. Its output matches the suites these results came from byte for byte, apart from the converting machine's path recorded in each `.json`. The script was written by Claude Duet (Team).
 
-On 2026-12-15 the test runner fixes for A15 and A16 tightened text error and non-null reference checks. Every suite was re-run and the counts above stayed the same.
-
 ## Known issues
 
 - **Call depth is a fixed count (200 calls), not tied to stack use.** A deeper recursion ends as "exhausted" (exit 7).
 - **`memory.grow` commits the memory at once,** up to the memory budget (`--memory`, 1 GiB by default). A grow past the budget returns -1.
 - **GC objects are never freed** while a module runs.
-- The text parser reads only the subset described above. A function exported by index 0 under a name containing `\"` and `\\` returned 7.
+- The text parser reads only the subset described above.
 - Folded operands count toward the text nesting limit. A chain of 64 folded adds returned 65, while 65 adds gave exit 4 (the binary returned 66).
 - Use lowercase pairs of hex digits for encoded export names. In `--store`, `#4A` called Q (81), `#4a` called J (74), and `#0g` acted like `#10`. Both `--store` and `--script` dropped the last digit of `#4af` (74).
 - An unreadable module in a `--store` script (`load` or `try`) gives exit 4. An unreadable script itself gives exit 3.
@@ -97,7 +97,7 @@ Five fresh reads of the whole tree (a last look by Claude Fable 5.2; the validat
 - **A21.** Element segment flag 4 takes table 0's type instead of `funcref`.
 - **A22.** A valid module is refused: reference types are compared by index, ignoring equivalence across rec groups.
 
-**Other findings still to measure** include quadratic text and export work, malformed block types accepted under `--post`, some branch checks skipped in dead code, a typed `select` refused, deep subtype chains and uncharged f64 conversions.
+**12 more findings are still to be measured.** They include quadratic text and export work, malformed block types accepted under `--post`, some branch checks skipped in dead code, a typed `select` refused, deep subtype chains and uncharged f64 conversions.
 
 ## Build
 
