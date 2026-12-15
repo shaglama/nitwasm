@@ -8,9 +8,25 @@ error:BadWasm;
 // This parser covers module fields, names, folded and flat instructions,
 // and the Wasm 1.0 operators. It does not parse SIMD, exceptions, or GC.
 
+// Inference records inline block signatures in source order, including the
+// source span to consume when emitting the body. Codes are signed LEBs.
+pub struct:BlockSig = {
+    int64:from;
+    int64:until;
+    int64:code;
+};
+
 pub struct:Text = {
     string:src;
     int64:at;
+    List<string>:global_names;
+    List<BlockSig>:blocks;
+    int64:block_i;
+};
+
+func:new_text = Text(move string:src) {
+    pass Text{ src: move(src), at: 0i64, global_names: raw list_init::<string>(2i64),
+        blocks: raw list_init::<BlockSig>(2i64), block_i: 0i64 };
 };
 
 func:peek = uint8(Text->:t) {
@@ -150,22 +166,6 @@ func:digit = int64(uint8:c) {
     fail BadWasm;
 };
 
-func:digits_min = bool(string:seen, int64:base) never fails {
-    int64:i = 0i64;
-    while (i < seen.len && seen.ptr[i] == 48u8) decreases seen.len - i {
-        i = i + 1i64;
-    }
-    string:want = "9223372036854775808";
-    if (base == 16i64) { want = "8000000000000000"; }
-    if (seen.len - i != want.len) { pass false; }
-    int64:k = 0i64;
-    while (k < want.len) decreases want.len - k {
-        if (seen.ptr[i + k] != want.ptr[k]) { pass false; }
-        k = k + 1i64;
-    }
-    pass true;
-};
-
 func:number = int64(Text->:t) {
     relay skip(t);
     int64:sign = 1i64;
@@ -183,10 +183,12 @@ func:number = int64(Text->:t) {
             base = 16i64;
         }
     }
-    int64:value = 0i64;
+    uint64:value = 0u64;
     int64:digits = 0i64;
-    int64:overflow = 0i64;
-    string:seen = "";
+    // Accumulate the magnitude up to 2^63 only for a negative literal.
+    uint64:bound = 9223372036854775807u64;
+    if (sign < 0i64) { bound = bound + 1u64; }
+    uint64:radix = base =>! uint64;
     while ((<-t).at < (<-t).src.len) decreases (<-t).src.len - (<-t).at {
         uint8:d = relay peek(t);
         if (d == 95u8) {
@@ -200,31 +202,19 @@ func:number = int64(Text->:t) {
             Result<int64>:got = digit(d);
             if (got.is_error) { break; }
             if (got.value >= base) { break; }
-            uint8:ch = d;
-            if (ch >= 65u8 && ch <= 70u8) { ch = (ch => int64 + 32i64) =>! uint8; }
-            buffer:one = buffer_new(1i64);
-            one[0i64] = ch;
-            seen = string_concat(seen, string_from_bytes(one.ptr, one.len));
-            if (overflow == 0i64 && value > (9223372036854775807i64 - got.value) / base) {
-                overflow = 1i64;
-            }
-            if (overflow == 0i64) { value = value * base + got.value; }
+            uint64:next = got.value =>! uint64;
+            if (value > (bound - next) / radix) { fail BadWasm; }
+            value = value * radix + next;
             digits = digits + 1i64;
             discard(relay take(t));
         }
     }
     if (digits == 0i64) { fail BadWasm; }
     if (relay idchar(relay peek(t)) || relay peek(t) == 34u8) { fail BadWasm; }
-    if (overflow != 0i64) {
-        if (sign < 0i64 && relay digits_min(seen, base)) {
-            int64:lo = 0i64 - 9223372036854775807i64;
-            pass lo - 1i64;
-        }
-        fail BadWasm;
-    }
-    if (sign < 0i64) { pass 0i64 - value; }
-    pass value;
+    if (sign < 0i64) { pass (0u64 -% value) =>! int64; }
+    pass value =>! int64;
 };
+
 func:unumber_nospace = int64(Text->:t) {
     if ((<-t).at >= (<-t).src.len) { fail BadWasm; }
     int64:base = 10i64;
@@ -300,6 +290,18 @@ func:index_of = int64(List<string>->:names, string:want) {
     fail BadWasm;
 };
 
+// Anonymous definitions also occupy an index in their namespace.
+func:declare_name = NIL(Text->:t, List<string>->:names) {
+    string:id = "";
+    if (relay see(t, 36u8)) {
+        id = relay word(t);
+        Result<int64>:prior = index_of(names, id);
+        if (prior.is_error == false) { fail BadWasm; }
+    }
+    drop list_push(names, move(id));
+    pass NIL;
+};
+
 func:read_index = int64(Text->:t, List<string>->:names) {
     relay skip(t);
     if (relay peek(t) == 36u8) {
@@ -317,25 +319,52 @@ func:valtype = int64(string:name) {
     fail BadWasm;
 };
 
+func:infer_block = NIL(Text->:t, int64:mvp, List<int64>->:pt, List<int64>->:rt, List<int64>->:pstart, List<int64>->:rstart) {
+    int64:from = t.at;
+    List<int64>:params = raw list_init::<int64>(2i64);
+    List<int64>:rets = raw list_init::<int64>(2i64);
+    bool:results = false;
+    while (relay see(t, 40u8)) unbounded {
+        int64:saved = t.at;
+        discard(relay take(t));
+        string:head = relay word(t);
+        if (raw head.eq("result")) { results = true; }
+        else {
+            if (raw head.eq("param") == false) {
+                t.at = saved;
+                break;
+            }
+            if (results) { fail BadWasm; }
+        }
+        while (relay see(t, 41u8) == false) unbounded {
+            int64:vt = relay valtype(relay word(t));
+            if (results) { drop list_push(@rets, vt); }
+            else { drop list_push(@params, vt); }
+        }
+        relay expect(t, 41u8);
+    }
+    if (t.at == from) { pass NIL; }
+    int64:code = 0i64 - 64i64;
+    if (params.count > 0i64 || rets.count > 1i64) {
+        if (mvp != 0i64) { fail BadWasm; }
+        code = relay add_type(@params, @rets, pt, rt, pstart, rstart);
+    } else {
+        if (rets.count == 1i64) { code = rets[0i64] - 128i64; }
+    }
+    drop list_push(@t.blocks, BlockSig{ from: from, until: t.at, code: code });
+    pass NIL;
+};
+
 func:blocktype = NIL(Text->:t, List<uint8>->:out) {
     relay skip(t);
-    if (relay see(t, 40u8)) {
-        int64:saved = (<-t).at;
-        discard(relay take(t));
-        relay skip(t);
-        if (relay peek(t) != 41u8) {
-            string:wordv = relay word(t);
-            if (raw wordv.eq("result")) {
-                string:ty = relay word(t);
-                int64:vt = relay valtype(ty);
-                relay expect(t, 41u8);
-                drop list_push(out, vt =>! uint8);
-                pass NIL;
-            }
-        }
-        (<-t).at = saved;
+    if (t.block_i < t.blocks.count && t.blocks[t.block_i].from == t.at) {
+        BlockSig:sig = t.blocks[t.block_i];
+        t.block_i = t.block_i + 1i64;
+        t.at = sig.until;
+        relay put_i64(out, sig.code);
+    } else {
+        drop list_push(out, 64u8);
     }
-    drop list_push(out, 64u8);
     pass NIL;
 };
 
@@ -575,7 +604,7 @@ func:parse_folded = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List
     relay skip(t);
     if (op == 32i64 || op == 33i64 || op == 34i64) { relay put_u32(@imm, relay read_index(t, locals)); }
     if (op == 35i64 || op == 36i64) {
-        relay put_u32(@imm, relay unumber(t));
+        relay put_u32(@imm, relay read_index(t, @t.global_names));
     }
     if (op == 65i64) { relay put_i64(@imm, relay number_i32(t)); }
     if (op == 66i64) { relay put_i64(@imm, relay number(t)); }
@@ -710,7 +739,7 @@ func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<s
         pass NIL;
     }
     if (op == 35i64 || op == 36i64) {
-        relay put_u32(out, relay unumber(t));
+        relay put_u32(out, relay read_index(t, @t.global_names));
         pass NIL;
     }
     if (op >= 40i64 && op <= 62i64) {
@@ -735,15 +764,18 @@ func:parse_flat = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<s
 };
 
 func:parse_body = NIL(Text->:t, List<uint8>->:out, List<string>->:locals, List<string>->:funcs, List<string>->:labels, int64:depth) {
+    if (depth > 64i64) { fail BadWasm; }
     // A flat else or end must belong to a construct opened inside this body.
     int64:base = (<-labels).count;
     while (relay see(t, 41u8) == false) unbounded {
         if (relay peek(t) == 40u8) {
-            relay parse_folded(t, out, locals, funcs, labels, depth);
+            relay parse_folded(t, out, locals, funcs, labels, depth + ((<-labels).count - base));
         } else {
             string:name = relay word(t);
             if ((<-labels).count == base && (raw name.eq("end") || raw name.eq("else"))) { fail BadWasm; }
             relay parse_flat(t, out, locals, funcs, labels, name);
+            // Each open flat construct adds a label above this body's base.
+            if (depth + ((<-labels).count - base) > 64i64) { fail BadWasm; }
         }
     }
     if ((<-labels).count != base) { fail BadWasm; }
@@ -886,7 +918,7 @@ func:check_source = NIL(string:src) {
 
 func:text_to_wasm_mode = string(move string:src, int64:mvp) {
     relay check_source(src);
-    Text:t = Text{ src: move(src), at: 0i64 };
+    Text:t = relay new_text(move(src));
     relay skip(@t);
     int64:wrapped = 0i64;
     if (relay see(@t, 40u8)) {
@@ -928,7 +960,7 @@ func:text_to_wasm_mode = string(move string:src, int64:mvp) {
     int64:elem_n = 0i64;
     List<uint8>:globals = raw list_init::<uint8>(4i64);
     int64:global_n = 0i64;
-    List<string>:global_names = raw list_init::<string>(2i64);
+    List<int64>:block_at = raw list_init::<int64>(2i64);
 
     // Explicit types precede all inferred types. Save other fields in source order.
     List<int64>:fields = raw list_init::<int64>(8i64);
@@ -993,10 +1025,25 @@ func:text_to_wasm_mode = string(move string:src, int64:mvp) {
             discard(relay append_type(@params, @rets, @pt, @rt, @pstart, @rstart));
         } else {
             drop list_push(@fields, field_at);
+            bool:is_func = raw field.eq("func");
+            if (is_func) { relay declare_name(@t, @func_names); }
+            if (raw field.eq("global")) { relay declare_name(@t, @t.global_names); }
             int64:nesting = 1i64;
             while (nesting > 0i64) decreases t.src.len - t.at {
                 relay skip(@t);
                 if (t.at >= t.src.len) { fail BadWasm; }
+                // Record potential block signatures without looking inside
+                // comments, strings or identifiers. Infer them after the function type.
+                // Only copy possible keywords, never a long numeric literal.
+                uint8:first = relay peek(@t);
+                if (is_func && (first == 98u8 || first == 108u8 || first == 105u8) && relay idchar(t.src.ptr[t.at - 1i64]) == false) {
+                    string:op = relay word(@t);
+                    if (raw op.eq("block") || raw op.eq("loop") || raw op.eq("if")) {
+                        if (relay see(@t, 36u8)) { discard(relay word(@t)); }
+                        if (relay see(@t, 40u8)) { drop list_push(@block_at, t.at); }
+                    }
+                    continue;
+                }
                 if (relay peek(@t) == 34u8) {
                     discard(relay read_string(@t));
                 } else {
@@ -1013,6 +1060,7 @@ func:text_to_wasm_mode = string(move string:src, int64:mvp) {
 
     // Infer signatures in field order before resolving any numeric type uses.
     // Even a later function can supply the type used by an earlier one.
+    int64:block_i = 0i64;
     int64:field_i = 0i64;
     while (field_i < 2i64 * fields.count) decreases 2i64 * fields.count - field_i {
         bool:infer = field_i < fields.count;
@@ -1062,10 +1110,7 @@ func:text_to_wasm_mode = string(move string:src, int64:mvp) {
         if (raw field.eq("global")) {
             relay skip(@t);
             if (relay peek(@t) == 36u8) {
-                string:gn = relay word(@t);
-                Result<int64>:prior = index_of(@global_names, gn);
-                if (prior.is_error == false) { fail BadWasm; }
-                drop list_push(@global_names, move(gn));
+                discard(relay word(@t));
             }
             int64:vt = 0i64;
             int64:mut = 0i64;
@@ -1116,11 +1161,9 @@ func:text_to_wasm_mode = string(move string:src, int64:mvp) {
                     }
                 }
             }
-            int64:idx = relay unumber(@t);
-            if (relay peek(@t) == 36u8) {
-                if (kind != 0i64) { fail BadWasm; }
-                idx = relay read_index(@t, @func_names);
-            }
+            int64:idx = 0i64;
+            if (kind == 0i64) { idx = relay read_index(@t, @func_names); }
+            else { idx = relay unumber(@t); }
             relay expect(@t, 41u8);
             relay expect(@t, 41u8);
             drop list_push(@export_names, string_concat(en, ""));
@@ -1194,9 +1237,8 @@ func:text_to_wasm_mode = string(move string:src, int64:mvp) {
             data_n = data_n + 1i64;
         } else {
         if (raw field.eq("func")) {
-            string:fn = "";
             relay skip(@t);
-            if (relay peek(@t) == 36u8) { fn = relay word(@t); }
+            if (relay peek(@t) == 36u8) { discard(relay word(@t)); }
             List<int64>:params = raw list_init::<int64>(2i64);
             List<int64>:rets = raw list_init::<int64>(1i64);
             List<string>:locals = raw list_init::<string>(2i64);
@@ -1215,7 +1257,7 @@ func:text_to_wasm_mode = string(move string:src, int64:mvp) {
                     if (infer) { continue; }
                     drop list_push(@export_names, string_concat(en, ""));
                     drop list_push(@export_kind, 0i64);
-                    drop list_push(@export_idx, func_names.count);
+                    drop list_push(@export_idx, body_at.count);
                 } else {
                 if (raw iw.eq("type")) {
                     if (phase > 0i64) { fail BadWasm; }
@@ -1302,6 +1344,12 @@ func:text_to_wasm_mode = string(move string:src, int64:mvp) {
             if (infer) {
                 if (tyi < 0i64) { tyi = relay add_type(@params, @rets, @pt, @rt, @pstart, @rstart); }
                 drop list_push(@func_ty, tyi);
+                while (block_i < block_at.count) decreases block_at.count - block_i {
+                    if (field_i < fields.count && block_at[block_i] >= fields[field_i]) { break; }
+                    t.at = block_at[block_i];
+                    relay infer_block(@t, mvp, @pt, @rt, @pstart, @rstart);
+                    block_i = block_i + 1i64;
+                }
                 continue;
             }
             if (tyi >= 0i64) {
@@ -1323,14 +1371,6 @@ func:text_to_wasm_mode = string(move string:src, int64:mvp) {
                     }
                 }
             }
-            if (fn.len > 0i64) {
-                int64:di = 0i64;
-                while (di < func_names.count) decreases func_names.count - di {
-                    if (func_names[di].len > 0i64 && raw func_names[di].eq(fn)) { fail BadWasm; }
-                    di = di + 1i64;
-                }
-            }
-            drop list_push(@func_names, string_concat(fn, ""));
             List<uint8>:code = raw list_init::<uint8>(8i64);
             List<string>:labels = raw list_init::<string>(2i64);
             drop list_push(@labels, "");
@@ -1525,7 +1565,7 @@ pub func:load_module = Module(move string:data, int64:mvp) {
     if (data.len >= 4i64 && data.ptr[0i64] == 0u8 && data.ptr[1i64] == 97u8 && data.ptr[2i64] == 115u8 && data.ptr[3i64] == 109u8) {
         text = 0i64;
     } else {
-        Text:probe = Text{ src: string_concat(data, ""), at: 0i64 };
+        Text:probe = relay new_text(string_concat(data, ""));
         relay skip(@probe);
         if (relay peek(@probe) == 40u8) { text = 1i64; }
     }

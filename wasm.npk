@@ -377,7 +377,13 @@ func:main = int32(cstring[]:argv) {
                     int64:path_at = sat;
                     while (sat < share_script.len && share_script.ptr[sat] != 10u8 && share_script.ptr[sat] != 32u8 && share_script.ptr[sat] != 13u8) decreases share_script.len - sat { sat = sat + 1i64; }
                     string:guest_path = slice_text(share_script, path_at, sat - path_at) ?! E9;
-                    cstring:guest_c = to_cstring(guest_path) ?! E9;
+                    Result<cstring>:path_result = to_cstring(guest_path);
+                    if (path_result.is_error) {
+                        nio_line(@err, "bad wasm") ?| NIL;
+                        nio_end(@err) ?| NIL;
+                        exit 4i32;
+                    }
+                    cstring:guest_c = move(path_result.value);
                     Result<string>:guest_got = read_file(guest_c);
                     if (guest_got.is_error) {
                         nio_line(@err, "could not read the file") ?| NIL;
