@@ -1,8 +1,10 @@
 # WebAssembly 1.0 interpreter
 
+> **A dated working record, kept as history (Grok's build notes, 2026-12-12; not updated since).** For the current state, see the README's [Known issues](README.md#known-issues). Paths under `.tools/` were Grok's local tool folder, and `output/` was an early run log; neither is in this repository.
+
 Nitpick only. No C bridge. The host tool that emits test modules lives in `.tools` and is not linked into the interpreter.
 
-Reference read for this plan: kanaka/wac at `.tools/wac-src`. The load step and the interpret step stay separate, as they do there. This port does not copy wac's C.
+Reference read for this plan: kanaka/wac at `.tools/wac-src`. The load step and the interpret step stay separate, as they do there. This interpreter does not copy wac's C.
 
 ## Scope
 

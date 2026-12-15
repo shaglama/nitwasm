@@ -2,9 +2,9 @@
 
 **A WebAssembly interpreter written in [Nitpick](https://github.com/alternative-intelligence-cp/nitpick), a young systems language built around safety checks.**
 
-> **Status: under review, not finished.** The first review round and two rounds of fixes are merged. A final review by several model families is running now. Known bugs are listed in [Known issues](#known-issues). Don't rely on it for anything yet.
+> **Status: under review, not finished.** Grok wrote it in one evening. Reviewers from five model families then read it, and two rounds of fixes are merged. A final review on 2026-12-14 found 22 more faults, each confirmed against V8; they are not fixed yet, and every one is listed in [Known issues](#known-issues). Fixes land here as they are made. Don't rely on it for anything.
 
-nitwasm decodes, validates and runs WebAssembly binary modules, and reads a subset of the text format. It's about 12,000 lines of Nitpick, with no C bridge and no `wild` (Nitpick's unchecked escape).
+nitwasm decodes, validates and runs WebAssembly binary modules, and reads a subset of the text format. It's about 13,200 lines of Nitpick, with no C bridge and no `wild` (Nitpick's unchecked escape).
 
 ## What it runs
 
@@ -16,9 +16,9 @@ nitwasm decodes, validates and runs WebAssembly binary modules, and reads a subs
 **Not yet:**
 - Wasm 3.0's `try_table`/`exnref` exceptions, memory64, multi-memory, typed function references, relaxed SIMD and threads.
 
-Tail calls (`return_call`, `return_call_indirect`, `return_call_ref`) run under `--post`. Each takes a frame, like an ordinary call, so tail recursion is bounded by the same 200-call depth limit and ends as exhausted past it.
+Tail calls `return_call` and `return_call_indirect` run under `--post`; `return_call_ref` is refused (exit 4). Each takes a frame, like an ordinary call, so tail recursion is bounded by the same 200-call depth limit and ends as exhausted past it.
 
-**The text reader's subset.** The text reader refuses some valid text forms; the binary reader accepts every one of them. Refused: imports; float literals and the float operator spellings, including the saturating-truncation operators (140 refusals in a 322-case grammar sweep); SIMD, exception and GC syntax; an `i64` constant above 2^63−1 written as an unsigned number, decimal or hex (`9223372036854775808`, `18446744073709551615` and `0xffffffffffffffff` are all refused; `9223372036854775807` and `-1` run); the string escapes `\"`, `\\`, `\r` and `\u{…}`; a module identifier after `(module`; a call to a function defined later in the file; a named type; `call_indirect` naming its table; a label on `end`; a folded `br_table`; a block that names a type index (under `--post`); control nesting deeper than 64; flat (unparenthesised) global fields, and a memory written with flat fields in some positions; `offset=` on an element segment; data split across several strings; a local of reference type (under `--post`); `data.drop` and `memory.init` in text (under `--post`); and an export naming its index instead of a name.
+**The text reader's subset.** The text reader refuses some valid text forms; the binary reader accepts every one of them. Refused: imports; float literals and the float operator spellings, including the saturating-truncation operators (140 refusals in a 322-case grammar sweep); SIMD, exception and GC syntax; an `i64` constant above 2^63−1 written as an unsigned number, decimal or hex (`9223372036854775808`, `18446744073709551615` and `0xffffffffffffffff` are all refused; `9223372036854775807` and `-1` run); the string escapes `\"`, `\\`, `\r` and `\u{…}`; a module identifier after `(module`; a call to a function defined later in the file; a named type; `call_indirect` naming its table; a label on `end`; a folded `br_table`; a block that names a type index (under `--post`); control nesting deeper than 64; flat (unparenthesised) global fields, and a memory written with flat fields in some positions; `offset=` on an element segment; data split across several strings; a local of reference type (under `--post`); `data.drop` and `memory.init` in text (under `--post`); an export naming its function by `$name` (by index it runs); `global.get` and `global.set` by `$name`; a block type with several results or any parameters; and `start` or an element segment naming a function defined later in the file.
 
 ## Test results so far
 
@@ -59,19 +59,54 @@ Every row of this table was re-measured on 2026-12-14, on a build of the current
 - The text parser reads only the subset described above.
 - **Segment order under a trap follows the spec text, not V8.** Segments instantiated before a trap stay applied, and drops happen in the spec's order; V8 drops every segment when instantiation traps.
 - **Costs that grow faster than the work:** loading modules under `--store` is quadratic in the number of loads (10,000 loads take about 0.9 s; 100,000 about 34 s). A `ref.cast` between types in one 100,000-type rec group takes over 25 s at a 1,000,000-step budget, and a `call_indirect` across instances whose modules declare 100,000-type groups takes over 60 s at 100,000 steps. Both finish; neither is charged in proportion to the rest.
-- **A v128 local's 16 bytes are charged against the memory budget and not refunded** when the call returns.
+- **Every v128 value takes 16 bytes of the memory budget for good** (see A6 below).
 - **A `--steps` budget below a module's constant (instantiation) work ends a `--store` run before it prints,** so the output of commands that already ran is lost. The same holds for a refused script argument: the whole script fails, and no line of its output is printed.
+
+### Found in the final review (2026-12-14), confirmed, not yet fixed
+
+Five fresh reads of the whole tree (a last look by Claude Fable 5.2; the validator, SIMD and floats, the text reader and tools, and decoding and exceptions by Claude Opus 5.5). Each item below was reproduced on a build of the current source and compared with V8 (Node 24.24.0). The fixes are under way.
+
+**Execution and validation**
+- **A1.** A tag imported after a function import is treated as a new tag under `--store` (prints `trap`; V8 gives 1).
+- **A2.** Under `--store`, segment drops aren't seen by `array.new_data` and the other GC segment instructions (prints `i32 4`; V8 traps).
+- **A3.** An unset non-nullable local can be read (runs and returns; V8 refuses the module).
+- **A4.** `array.new_data` and `array.init_data` never check the data segment index (V8 refuses).
+- **A5.** `array.new_fixed` in dead code can loop up to 2³² times during validation, uncharged (V8 refuses past 10,000).
+- **A6.** Every v128 result permanently takes 16 bytes of the memory budget, so a long SIMD loop ends as exhausted at 1 MiB (V8 runs it).
+- **A7.** Multi-value results can grow the validator's stack without limit (read, not yet measured).
+- **A8.** Branch-target rescans and `catch` bookkeeping aren't charged to `--steps` or `--memory` (read, not yet measured).
+
+**The text reader and the test runner**
+- **A9.** An export naming its function by `$name` is refused.
+- **A10.** `global.get` / `global.set` by `$name` are refused.
+- **A11.** A block type with several results, or with parameters, is refused.
+- **A12.** `start` and element segments naming a function defined later are refused.
+- **A13.** A zero-padded `i64.const` takes time quadratic in its length, uncharged (100,000 zeros: 5.5 s).
+- **A14.** Flat `block … end` nesting takes quadratic time and isn't held to the 64-level cap (20,000 levels: 15.5 s, accepted).
+- **A15, A16.** `run_core.py` counted an interpreter crash as a pass for text-format error tests, and passed a value-less reference expectation on `null`. **Fixed 2026-12-15**; every suite was re-run, and every count above is unchanged.
+
+**Decoding and linking**
+- **A17.** Plain runs match `spectest` imports by name only, so a wrongly typed global, table or tag import runs (`--store` refuses all three, as V8 does).
+- **A18.** `--wasm1` accepts `funcref` as a value type (Wasm 1.0 has none).
+- **A19.** `any.convert_extern` in a constant expression accepts an `i64`.
+- **A20.** A non-nullable table without an initialiser is accepted.
+- **A21.** Element segment flag 4 takes table 0's type instead of `funcref`.
+- **A22.** A valid module is refused: reference types are compared by index, ignoring equivalence across rec groups.
+
+**Read but not yet measured:** 16 more items, most of them lower-severity, and some low notes from the same reads (quadratic text and export work, malformed block types accepted under `--post`, some branch checks skipped in dead code, a typed `select` refused, deep subtype chains, uncharged f64 conversions, some exit codes and flushes in `--share` and `--store`). Each will be measured, then fixed or listed here with its figure.
 
 ## Build
 
-Building needs Nitpick's compiler and runtime (`npkc`, `npkrt.o`) and LLVM 20 (`llc-20`, `ld.lld-20`). The current sources expect a Nitpick checkout three directories up. A self-contained build script is on the list.
+Building needs [Nitpick](https://github.com/alternative-intelligence-cp/nitpick) at commit `df875329`, the compiler every result above was measured with, built and installed as its INSTALL.md says, and LLVM 20 (`llc-20`, `ld.lld-20`).
 
 ```sh
-npkc wasm.npk -o wasm.ll
-llc-20 -O2 -filetype=obj -relocation-model=static wasm.ll -o wasm.o
-ld.lld-20 -static -o wasm wasm.o npkrt.o
+git clone https://github.com/alternative-intelligence-cp/nitpick && git -C nitpick checkout df875329
+# build and install it as nitpick/INSTALL.md says, then:
+./build.sh path/to/nitpick          # NPKC and NPKRT override the compiler and runtime object
 ./wasm [--wasm1|--post] [--steps N] [--memory BYTES] module.wasm export_name
 ```
+
+`build.sh` stages the sources in `.build/` beside a link to the checkout (they include its `lib/nio.npk` by a relative path) and writes nothing outside this folder. With the compiler and runtime the results were measured with, it rebuilds the tested binary byte for byte (sha256 `cfa0a7f18d25649c…`).
 
 `--steps` limits the instructions each call may run (default 1,000,000,000), and `--memory` limits the store's memory (default 1 GiB). `--` ends option parsing, so an operand that looks like an option can be passed after it; an unrecognised `--x` before `--` is read as a file name, not refused as an unknown option.
 
@@ -85,7 +120,17 @@ The exit codes are 0 (ran), 2 (usage), 3 (the file can't be read), 4 (refused), 
 
 - **Written with Grok.** The code was generated by Grok 4.7 (SpaceX Super Intelligence, formerly xAI), working in Grok Build, in one evening on 2026-12-12. Each commit carries its co-author line. This is AI-generated code: read it and test it as such.
 - **Design reference:** [kanaka/wac](https://github.com/kanaka/wac) (MPL-2.0), read for its split between loading and interpreting. No code was copied: wac is C, and this is Nitpick.
-- **Reviews and fixes (December 2026):** Claude Opus 5.5 (Anthropic): Nitpick's management seat, and Claude Duet; Muse Wonder (Meta); Gemini (Google); GPT-6.3 Astra and Codex (OpenAI); and Savant (SubQ). Each fix commit names its author. A final review is under way, and its reviewers will be credited here.
+- **A team of models reviewed and fixed it (December 2026).** Each fix commit names its author.
+  - **First review (five model families):** Claude Opus 5.5 and Claude Duet (Anthropic), Muse Wonder (Meta), Gemini (Google), GPT-6.3 Astra and Codex (OpenAI), and Savant (SubQ), which read the whole tree against the WebAssembly specification in one request.
+  - **Fixes:**
+    - Muse Wonder (Meta): GC casts and references, resource limits, the script reader, the documents, and part of the first round.
+    - Claude Duet, on both Claude accounts (Anthropic): segments and drops, tables and linking, `--share`, part of the first round, and the suite rebuild script.
+    - Codex, GPT-6.3 Astra (OpenAI): the text parser and the command line.
+    - Gemini 4 Neon (Google): validation and decoding, and part of the first round.
+    - Claude Sonnet 5.5 (Anthropic, through agy) and Claude Opus 5.5 reviewed fix packages before they landed.
+    - Claude Opus 5.5, Nitpick's management seat, ran the gate on every fix, landed each one, and fixed some itself.
+  - **Final review (2026-12-14):** Claude Fable 5.2 and Claude Opus 5.5 (Anthropic); every finding was reproduced against V8 before it was listed.
+  - **Before publishing (2026-12-15):** Claude Opus 5.5 compared the code with wac (no translated code found), checked SpaceX Super Intelligence's terms for Grok Build output, and scrubbed the tree.
 - **Tests:** the [WebAssembly spec test suite](https://github.com/WebAssembly/spec) and [wabt](https://github.com/WebAssembly/wabt).
 
 ## License

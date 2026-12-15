@@ -130,8 +130,8 @@ def matches(expected, got):
             shown = got[len(prefix):]
         if value == "null":
             return shown == "null"
-        if value is None:
-            return shown != ""
+        if value is None:   # a reference expected without a value: any non-null one
+            return shown not in ("", "null")
         return shown == str(int(value))
     return False
 
@@ -204,14 +204,18 @@ def run_text(path):
     """Load a text module with the interpreter's own parser.
 
     Rejection by wat2wasm is not used. A module is ok only when the
-    interpreter accepts the text. Decode or validation failure is bad.
+    interpreter accepts the text. Only a refusal (exit 4) is bad; any other
+    exit (an unreadable file, an internal error, a runtime fault) is reported
+    as itself and never counts as a pass.
     """
     code = instantiate(path)
     if code == 0:
         return "ok", ""
     if code == 6:
         return "trap", ""
-    return "bad", ""
+    if code == 4:
+        return "bad", ""
+    return f"exit {code}", ""
 
 
 def needs_store(commands):

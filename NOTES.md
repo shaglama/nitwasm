@@ -1,5 +1,7 @@
 # WebAssembly notes
 
+> **A dated working record, kept as history (Grok's build notes, 2026-12-12; not updated since).** For the current state, see the README's [Known issues](README.md#known-issues). Paths under `.tools/` were Grok's local tool folder, and `output/` was an early run log; neither is in this repository.
+
 GC is in, and it runs only with `--post`. Struct and array types decode. `struct.new`, `struct.get`, `array.new`, and `array.get` run. `ref.test` returns 0 or 1. `ref.cast` traps when the cast fails. Wasm 1.0 mode and the default mode reject a GC module with exit 4. The same module loads with `--post`. `struct.0.wasm` is the module used for that check.
 
 The official GC files were converted into `/tmp/wasm-gc`. `run_core.py --post --root /tmp/wasm-gc` passes every converted file: `array` 48, `array_copy` 42, `array_fill` 29, `array_init_data` 45, `array_init_elem` 33, `array_new_data` 24, `array_new_elem` 19, `binary-gc` 1, `br_on_cast` 38, `br_on_cast_fail` 38, `extern` 21, `i31` 65, `ref_cast` 52, `ref_eq` 88, `ref_test` 73, `struct` 25, and `type-subtyping` 79. That is 17 files, 720 commands, fail 0, skip 0.

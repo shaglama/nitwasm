@@ -5,3 +5,4 @@ wasm
 __pycache__/
 # converted test suites are rebuilt, not committed
 suites/
+.build/
