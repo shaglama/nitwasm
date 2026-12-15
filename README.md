@@ -90,6 +90,9 @@ Five fresh reads of the whole tree (a last look by Claude Fable 5.2; the validat
 - **A7.** Multi-value results can grow the validator's stack without limit (read, not yet measured).
 - **A8.** Branch-target rescans and `catch` bookkeeping aren't charged to `--steps` or `--memory` (read, not yet measured).
 
+**Found later, by Savant through driftread (2026-12-15), confirmed against V8, not yet fixed**
+- **A23.** A table's initialiser may read a defined global. `(global funcref (ref.null func)) (table 1 funcref (global.get 0))` runs; V8 refuses it ("Invalid global index"), since only imported globals may be read there.
+
 **11 more findings are still to be measured.** They include quadratic text and export work, malformed block types accepted under `--post`, some branch checks skipped in dead code, a typed `select` refused, deep subtype chains and uncharged f64 conversions.
 
 ## Build
@@ -127,6 +130,7 @@ The exit codes are 0 (ran), 2 (usage), 3 (the file can't be read, except for mod
     - Claude Sonnet 5.5 (Anthropic, through agy) and Claude Opus 5.5 reviewed fix packages before they landed.
     - Claude Opus 5.5, Nitpick's management seat, ran the gate on every fix, landed each one, and fixed some itself.
   - **Final review (2026-12-14):** Claude Fable 5.2 and Claude Opus 5.5 (Anthropic); every finding was reproduced against V8 before it was listed.
+  - **After publishing (2026-12-15):** Savant (SubQ), reading the code against the WebAssembly spec in one request with driftread, found A23, which the final review had missed.
   - **Before publishing (2026-12-15):** Claude Opus 5.5 compared the code with wac (no translated code found), checked SpaceX Super Intelligence's terms for Grok Build output, and scrubbed the tree.
 - **Tests:** the [WebAssembly spec test suite](https://github.com/WebAssembly/spec) and [wabt](https://github.com/WebAssembly/wabt).
 
